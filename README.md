@@ -8,7 +8,7 @@ A flexible, tenant-aware RBAC system designed to be plug-and-play for any projec
 - 💻 **Developer-defined resources** - Define resources/actions in code
 - 👨‍💼 **Admin-controlled rules** - Super admins create permission rules via UI
 - ⚡ **Blazing fast** - Redis caching for instant permission checks
-- 🔧 **Framework agnostic** - Works with Express, Fastify, Next.js, etc.
+- 🔧 **Framework agnostic** - Works with Express, Hono, Fastify, Next.js, etc.
 - 🏢 **Multi-tenant** - Built-in tenant support for SaaS applications
 - 🎯 **Type-safe** - Full TypeScript support
 
@@ -19,6 +19,7 @@ A flexible, tenant-aware RBAC system designed to be plug-and-play for any projec
 | `@flexauth/core` | Core SDK with permission engine, cache adapters, and conditions |
 | `@flexauth/drizzle` | Drizzle ORM schema and migrations |
 | `@flexauth/express` | Express.js middleware and route guards |
+| `@flexauth/hono` | Hono.js middleware and route guards |
 | `@flexauth/react` | React provider, hooks, and components |
 
 ## Quick Start
@@ -31,6 +32,9 @@ bun add @flexauth/core @flexauth/drizzle
 
 # For Express.js
 bun add @flexauth/express
+
+# For Hono
+bun add @flexauth/hono
 
 # For React
 bun add @flexauth/react
@@ -123,6 +127,45 @@ app.get('/cases/:id', async (req, res) => {
   const canRead = await req.flexAuth.can('read', 'case');
   if (!canRead) {
     return res.status(403).json({ error: 'Access denied' });
+  }
+  // ...
+});
+```
+
+### Hono.js Integration
+
+```typescript
+import { Hono } from 'hono';
+import { flexAuthMiddleware, requirePermission } from '@flexauth/hono';
+
+const app = new Hono();
+
+// Apply middleware
+app.use('*', flexAuthMiddleware({
+  flexAuth,
+  getSubject: (c) => {
+    const user = c.get('user'); // Assuming user is attached by auth middleware
+    return user ? { id: user.id, type: 'user' } : null;
+  },
+  getTenantId: (c) => c.req.header('x-tenant-id') || null,
+}));
+
+// Protect routes
+app.get('/documents/:id', 
+  requirePermission('read', 'document'),
+  async (c) => {
+    // User has permission
+    const id = c.req.param('id');
+    const doc = await getDocument(id);
+    return c.json(doc);
+  }
+);
+
+// Inline checks (fully typed c.var.flexAuth)
+app.get('/cases/:id', async (c) => {
+  const canRead = await c.var.flexAuth.can('read', 'case');
+  if (!canRead) {
+    return c.json({ error: 'Access denied' }, 403);
   }
   // ...
 });
@@ -246,7 +289,11 @@ const cache = new MemoryAdapter();
 
 // Redis adapter (production)
 const redis = new Redis(process.env.REDIS_URL);
-const cache = new RedisAdapter(redis, 'flexauth', 300);
+const cache = new RedisAdapter({
+  client: redis,
+  keyPrefix: 'flexauth:',
+  defaultTTL: 300,
+});
 
 // Initialize with cache
 const flexAuth = new FlexAuth({
@@ -280,6 +327,7 @@ flexauth/
 │   │   │   ├── adapters/        # Cache adapters
 │   │   │   ├── conditions/      # Built-in conditions
 │   │   │   ├── engine/          # Permission engine
+│   │   │   ├── admin/           # Admin services
 │   │   │   ├── utils/           # Utilities and errors
 │   │   │   ├── flexauth.ts      # Main class
 │   │   │   └── index.ts         # Exports
@@ -291,6 +339,13 @@ flexauth/
 │   │   └── package.json
 │   │
 │   ├── express/                 # Express middleware
+│   │   ├── src/
+│   │   │   ├── middleware.ts
+│   │   │   ├── require-permission.ts
+│   │   │   └── require-super-admin.ts
+│   │   └── package.json
+│   │
+│   ├── hono/                    # Hono middleware
 │   │   ├── src/
 │   │   │   ├── middleware.ts
 │   │   │   ├── require-permission.ts
@@ -318,7 +373,7 @@ bun install
 bun run build
 
 # Run type checking
-bun run typecheck
+bun x tsc -b
 
 # Run tests
 bun test
