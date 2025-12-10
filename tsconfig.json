@@ -4,6 +4,7 @@
     { "path": "./packages/core" },
     { "path": "./packages/drizzle" },
     { "path": "./packages/express" },
+    { "path": "./packages/hono" },
     { "path": "./packages/react" }
   ]
 }

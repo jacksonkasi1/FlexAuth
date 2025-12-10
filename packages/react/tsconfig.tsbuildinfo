@@ -1,0 +1,1 @@
+{"root":["./src/index.ts","./src/components/index.ts","./src/hooks/index.ts","./src/hooks/use-can.ts","./src/hooks/use-permissions.ts","./src/provider.tsx","./src/components/can.tsx","./src/components/protected-route.tsx"],"version":"5.9.3"}

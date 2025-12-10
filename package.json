@@ -5,10 +5,11 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "bun run build:core && bun run build:drizzle && bun run build:express && bun run build:react",
+    "build": "bun run build:core && bun run build:drizzle && bun run build:express && bun run build:hono && bun run build:react",
     "build:core": "cd packages/core && bun run build",
     "build:drizzle": "cd packages/drizzle && bun run build",
     "build:express": "cd packages/express && bun run build",
+    "build:hono": "cd packages/hono && bun run build",
     "build:react": "cd packages/react && bun run build",
     "dev": "bun run --watch packages/core/src/index.ts",
     "test": "bun test",
