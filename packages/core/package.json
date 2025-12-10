@@ -1,6 +1,6 @@
 {
   "name": "@flexauth/core",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Core FlexAuth RBAC SDK - Flexible Role-Based Access Control",
   "type": "module",
   "main": "./dist/index.js",

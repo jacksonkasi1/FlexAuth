@@ -6,7 +6,7 @@
  */
 
 import type { DatabaseAdapter, Logger } from "@/types/config";
-import type { CacheAdapter } from "@/adapters/cache-adapter";
+import type { CacheAdapter } from "@/adapters/types";
 
 // Import services for use in factory function
 import { RoleService, createRoleService } from "./role-service";

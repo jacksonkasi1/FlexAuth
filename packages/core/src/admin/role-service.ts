@@ -3,14 +3,14 @@
  * Handles all role-related admin operations
  */
 
-import type { DatabaseAdapter, Logger } from '@/types/config';
-import type { CacheAdapter } from '@/adapters/cache-adapter';
+import type { DatabaseAdapter, Logger } from "@/types/config";
+import type { CacheAdapter } from "@/adapters/types";
 import type {
   CreateRoleOptions,
   UpdateRoleOptions,
   CreateRoleResult,
   RoleWithPermissions,
-} from './types';
+} from "./types";
 
 /**
  * Role service configuration
@@ -49,7 +49,7 @@ export class RoleService {
     options: CreateRoleOptions,
   ): Promise<CreateRoleResult> {
     try {
-      const result = await this.db.insert('flexauth_roles').values({
+      const result = await this.db.insert("flexauth_roles").values({
         tenantId,
         key: options.key,
         displayName: options.displayName,
@@ -63,7 +63,9 @@ export class RoleService {
 
       const id = (result as { id: string }).id;
 
-      this.logger.info(`Role created: ${options.key} (${id}) in tenant ${tenantId}`);
+      this.logger.info(
+        `Role created: ${options.key} (${id}) in tenant ${tenantId}`,
+      );
 
       return { id, key: options.key };
     } catch (error) {
@@ -77,10 +79,13 @@ export class RoleService {
    */
   async updateRole(roleId: string, options: UpdateRoleOptions): Promise<void> {
     try {
-      await this.db.update('flexauth_roles').set({
-        ...options,
-        updatedAt: new Date(),
-      }).where({ id: roleId });
+      await this.db
+        .update("flexauth_roles")
+        .set({
+          ...options,
+          updatedAt: new Date(),
+        })
+        .where({ id: roleId });
 
       // Invalidate cache for this role
       await this.invalidateRoleCache(roleId);
@@ -101,13 +106,16 @@ export class RoleService {
       await this.invalidateRoleCache(roleId);
 
       if (hard) {
-        await this.db.delete('flexauth_roles').where({ id: roleId });
+        await this.db.delete("flexauth_roles").where({ id: roleId });
         this.logger.info(`Role hard deleted: ${roleId}`);
       } else {
-        await this.db.update('flexauth_roles').set({
-          isActive: false,
-          updatedAt: new Date(),
-        }).where({ id: roleId });
+        await this.db
+          .update("flexauth_roles")
+          .set({
+            isActive: false,
+            updatedAt: new Date(),
+          })
+          .where({ id: roleId });
         this.logger.info(`Role soft deleted: ${roleId}`);
       }
     } catch (error) {
@@ -122,8 +130,10 @@ export class RoleService {
   async getRoleById(roleId: string): Promise<RoleWithPermissions | null> {
     try {
       const role = await this.db.query.roles.findFirst({
-        where: (r: { id: string }, { eq }: { eq: (a: string, b: string) => boolean }) =>
-          eq(r.id, roleId),
+        where: (
+          r: { id: string },
+          { eq }: { eq: (a: string, b: string) => boolean },
+        ) => eq(r.id, roleId),
         with: {
           rolePermissions: {
             with: {
@@ -152,12 +162,18 @@ export class RoleService {
   /**
    * Get a role by key within a tenant
    */
-  async getRoleByKey(tenantId: string, key: string): Promise<RoleWithPermissions | null> {
+  async getRoleByKey(
+    tenantId: string,
+    key: string,
+  ): Promise<RoleWithPermissions | null> {
     try {
       const role = await this.db.query.roles.findFirst({
         where: (
           r: { tenantId: string; key: string },
-          { and, eq }: {
+          {
+            and,
+            eq,
+          }: {
             and: (...args: boolean[]) => boolean;
             eq: (a: string, b: string) => boolean;
           },
@@ -198,7 +214,10 @@ export class RoleService {
       const roles = await this.db.query.roles.findMany({
         where: (
           r: { tenantId: string; isActive: boolean },
-          { and, eq }: {
+          {
+            and,
+            eq,
+          }: {
             and: (...args: boolean[]) => boolean;
             eq: (a: unknown, b: unknown) => boolean;
           },
@@ -237,7 +256,10 @@ export class RoleService {
       const roles = await this.db.query.roles.findMany({
         where: (
           r: { parentRoleId: string; isActive: boolean },
-          { and, eq }: {
+          {
+            and,
+            eq,
+          }: {
             and: (...args: boolean[]) => boolean;
             eq: (a: unknown, b: unknown) => boolean;
           },
@@ -271,7 +293,10 @@ export class RoleService {
       const results = await this.db.query.subjectRoles.findMany({
         where: (
           sr: { roleId: string; isActive: boolean },
-          { and, eq }: {
+          {
+            and,
+            eq,
+          }: {
             and: (...args: boolean[]) => boolean;
             eq: (a: unknown, b: unknown) => boolean;
           },
@@ -323,10 +348,11 @@ export class RoleService {
     };
 
     const permissions = (r.rolePermissions || []).map((rp) => ({
-      resource: rp.resourceAction?.resource?.key || '',
-      action: rp.resourceAction?.action?.key || '',
+      resource: rp.resourceAction?.resource?.key || "",
+      action: rp.resourceAction?.action?.key || "",
       isAllowed: rp.isAllowed,
-      conditions: rp.conditions as RoleWithPermissions['permissions'][0]['conditions'],
+      conditions:
+        rp.conditions as RoleWithPermissions["permissions"][0]["conditions"],
     }));
 
     return {

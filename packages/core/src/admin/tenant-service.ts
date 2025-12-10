@@ -3,9 +3,9 @@
  * Handles tenant management operations
  */
 
-import type { DatabaseAdapter, Logger } from '@/types/config';
-import type { CacheAdapter } from '@/adapters/cache-adapter';
-import type { TenantStats } from './types';
+import type { DatabaseAdapter, Logger } from "@/types/config";
+import type { CacheAdapter } from "@/adapters/types";
+import type { TenantStats } from "./types";
 
 /**
  * Tenant service configuration
@@ -127,7 +127,7 @@ export class TenantService {
    */
   async createTenant(options: CreateTenantOptions): Promise<{ id: string }> {
     try {
-      const result = await this.db.insert('flexauth_tenants').values({
+      const result = await this.db.insert("flexauth_tenants").values({
         key: options.key,
         displayName: options.displayName,
         description: options.description || null,
@@ -150,7 +150,10 @@ export class TenantService {
   /**
    * Update a tenant
    */
-  async updateTenant(tenantId: string, options: UpdateTenantOptions): Promise<void> {
+  async updateTenant(
+    tenantId: string,
+    options: UpdateTenantOptions,
+  ): Promise<void> {
     try {
       const updateData: Record<string, unknown> = {
         updatedAt: new Date(),
@@ -178,7 +181,10 @@ export class TenantService {
         updateData.isActive = options.isActive;
       }
 
-      await this.db.update('flexauth_tenants').set(updateData).where({ id: tenantId });
+      await this.db
+        .update("flexauth_tenants")
+        .set(updateData)
+        .where({ id: tenantId });
 
       // Invalidate cache
       await this.invalidateTenantCache(tenantId);
@@ -199,13 +205,16 @@ export class TenantService {
       await this.invalidateTenantCache(tenantId);
 
       if (hard) {
-        await this.db.delete('flexauth_tenants').where({ id: tenantId });
+        await this.db.delete("flexauth_tenants").where({ id: tenantId });
         this.logger.info(`Tenant hard deleted: ${tenantId}`);
       } else {
-        await this.db.update('flexauth_tenants').set({
-          isActive: false,
-          updatedAt: new Date(),
-        }).where({ id: tenantId });
+        await this.db
+          .update("flexauth_tenants")
+          .set({
+            isActive: false,
+            updatedAt: new Date(),
+          })
+          .where({ id: tenantId });
         this.logger.info(`Tenant soft deleted: ${tenantId}`);
       }
     } catch (error) {
@@ -263,7 +272,9 @@ export class TenantService {
   /**
    * Get all tenants
    */
-  async getTenants(options?: { includeInactive?: boolean }): Promise<TenantRecord[]> {
+  async getTenants(options?: {
+    includeInactive?: boolean;
+  }): Promise<TenantRecord[]> {
     try {
       const tenants = await this.db.query.tenants.findMany({
         where: (
@@ -283,7 +294,7 @@ export class TenantService {
 
       return tenants.map((t: unknown) => this.mapToTenantRecord(t));
     } catch (error) {
-      this.logger.error('Failed to get tenants', error);
+      this.logger.error("Failed to get tenants", error);
       throw error;
     }
   }
@@ -297,7 +308,10 @@ export class TenantService {
       const roles = await this.db.query.roles.findMany({
         where: (
           r: { tenantId: string; isActive: boolean },
-          { and, eq }: {
+          {
+            and,
+            eq,
+          }: {
             and: (...args: boolean[]) => boolean;
             eq: (a: unknown, b: unknown) => boolean;
           },
@@ -308,7 +322,10 @@ export class TenantService {
       const subjectRoles = await this.db.query.subjectRoles.findMany({
         where: (
           sr: { tenantId: string; isActive: boolean },
-          { and, eq }: {
+          {
+            and,
+            eq,
+          }: {
             and: (...args: boolean[]) => boolean;
             eq: (a: unknown, b: unknown) => boolean;
           },
@@ -386,10 +403,13 @@ export class TenantService {
         ...settings,
       };
 
-      await this.db.update('flexauth_tenants').set({
-        settings: mergedSettings,
-        updatedAt: new Date(),
-      }).where({ id: tenantId });
+      await this.db
+        .update("flexauth_tenants")
+        .set({
+          settings: mergedSettings,
+          updatedAt: new Date(),
+        })
+        .where({ id: tenantId });
 
       // Invalidate cache
       await this.invalidateTenantCache(tenantId);
@@ -416,7 +436,10 @@ export class TenantService {
 
       return tenant.settings[key];
     } catch (error) {
-      this.logger.error(`Failed to get tenant setting: ${tenantId}/${String(key)}`, error);
+      this.logger.error(
+        `Failed to get tenant setting: ${tenantId}/${String(key)}`,
+        error,
+      );
       throw error;
     }
   }
@@ -475,6 +498,8 @@ export class TenantService {
 /**
  * Create a tenant service instance
  */
-export function createTenantService(config: TenantServiceConfig): TenantService {
+export function createTenantService(
+  config: TenantServiceConfig,
+): TenantService {
   return new TenantService(config);
 }

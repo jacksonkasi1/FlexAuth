@@ -17,7 +17,7 @@ import type { AppliedCondition } from "@/types/condition";
 import type { Role, SubjectRole } from "@/types/role";
 import type { ConditionEvaluator } from "@/conditions/evaluator";
 import type { DatabaseAdapter, Logger } from "@/types/config";
-import type { CacheAdapter } from "@/adapters/cache-adapter";
+import type { CacheAdapter } from "@/adapters/types";
 import {
   permissionAllowed,
   permissionDenied,

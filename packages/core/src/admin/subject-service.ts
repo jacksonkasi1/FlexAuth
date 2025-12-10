@@ -3,14 +3,14 @@
  * Handles all subject-related admin operations (role assignments, super admin management)
  */
 
-import type { DatabaseAdapter, Logger } from '@/types/config';
-import type { CacheAdapter } from '@/adapters/cache-adapter';
-import type { SubjectRoleScope } from '@/types/role';
+import type { DatabaseAdapter, Logger } from "@/types/config";
+import type { CacheAdapter } from "@/adapters/types";
+import type { SubjectRoleScope } from "@/types/role";
 import type {
   AssignRoleToSubjectOptions,
   SuperAdminTransferRecord,
   BatchOperationResult,
-} from './types';
+} from "./types";
 
 /**
  * Subject service configuration
@@ -116,45 +116,59 @@ export class SubjectService {
     options?: AssignRoleToSubjectOptions,
   ): Promise<{ id: string }> {
     try {
-      const subjectType = options?.subjectType || 'user';
+      const subjectType = options?.subjectType || "user";
 
       // Check if assignment already exists
       const existing = await this.db.query.subjectRoles.findFirst({
         where: (
-          sr: { subjectId: string; subjectType: string; roleId: string; tenantId: string },
-          { and, eq }: {
+          sr: {
+            subjectId: string;
+            subjectType: string;
+            roleId: string;
+            tenantId: string;
+          },
+          {
+            and,
+            eq,
+          }: {
             and: (...args: boolean[]) => boolean;
             eq: (a: string, b: string) => boolean;
           },
-        ) => and(
-          eq(sr.subjectId, subjectId),
-          eq(sr.subjectType, subjectType),
-          eq(sr.roleId, roleId),
-          eq(sr.tenantId, tenantId),
-        ),
+        ) =>
+          and(
+            eq(sr.subjectId, subjectId),
+            eq(sr.subjectType, subjectType),
+            eq(sr.roleId, roleId),
+            eq(sr.tenantId, tenantId),
+          ),
       });
 
       if (existing) {
         // Reactivate existing assignment
         const existingId = (existing as { id: string }).id;
-        await this.db.update('flexauth_subject_roles').set({
-          isActive: true,
-          isSuperAdmin: options?.isSuperAdmin ?? false,
-          scope: options?.scope || null,
-          assignedBy: options?.assignedBy || null,
-          expiresAt: options?.expiresAt || null,
-          updatedAt: new Date(),
-        }).where({ id: existingId });
+        await this.db
+          .update("flexauth_subject_roles")
+          .set({
+            isActive: true,
+            isSuperAdmin: options?.isSuperAdmin ?? false,
+            scope: options?.scope || null,
+            assignedBy: options?.assignedBy || null,
+            expiresAt: options?.expiresAt || null,
+            updatedAt: new Date(),
+          })
+          .where({ id: existingId });
 
         // Invalidate cache
         await this.invalidateSubjectCache(subjectId, subjectType);
 
-        this.logger.info(`Role assignment reactivated: ${roleId} to ${subjectType}:${subjectId}`);
+        this.logger.info(
+          `Role assignment reactivated: ${roleId} to ${subjectType}:${subjectId}`,
+        );
         return { id: existingId };
       }
 
       // Create new assignment
-      const result = await this.db.insert('flexauth_subject_roles').values({
+      const result = await this.db.insert("flexauth_subject_roles").values({
         subjectId,
         subjectType,
         roleId,
@@ -173,10 +187,15 @@ export class SubjectService {
       // Invalidate cache
       await this.invalidateSubjectCache(subjectId, subjectType);
 
-      this.logger.info(`Role assigned: ${roleId} to ${subjectType}:${subjectId}`);
+      this.logger.info(
+        `Role assigned: ${roleId} to ${subjectType}:${subjectId}`,
+      );
       return { id };
     } catch (error) {
-      this.logger.error(`Failed to assign role: ${roleId} to ${subjectId}`, error);
+      this.logger.error(
+        `Failed to assign role: ${roleId} to ${subjectId}`,
+        error,
+      );
       throw error;
     }
   }
@@ -188,25 +207,33 @@ export class SubjectService {
     subjectId: string,
     roleId: string,
     tenantId: string,
-    subjectType = 'user',
+    subjectType = "user",
   ): Promise<void> {
     try {
-      await this.db.update('flexauth_subject_roles').set({
-        isActive: false,
-        updatedAt: new Date(),
-      }).where({
-        subjectId,
-        subjectType,
-        roleId,
-        tenantId,
-      });
+      await this.db
+        .update("flexauth_subject_roles")
+        .set({
+          isActive: false,
+          updatedAt: new Date(),
+        })
+        .where({
+          subjectId,
+          subjectType,
+          roleId,
+          tenantId,
+        });
 
       // Invalidate cache
       await this.invalidateSubjectCache(subjectId, subjectType);
 
-      this.logger.info(`Role unassigned: ${roleId} from ${subjectType}:${subjectId}`);
+      this.logger.info(
+        `Role unassigned: ${roleId} from ${subjectType}:${subjectId}`,
+      );
     } catch (error) {
-      this.logger.error(`Failed to unassign role: ${roleId} from ${subjectId}`, error);
+      this.logger.error(
+        `Failed to unassign role: ${roleId} from ${subjectId}`,
+        error,
+      );
       throw error;
     }
   }
@@ -223,8 +250,16 @@ export class SubjectService {
     try {
       const assignments = await this.db.query.subjectRoles.findMany({
         where: (
-          sr: { subjectId: string; subjectType: string; tenantId: string; isActive: boolean },
-          { and, eq }: {
+          sr: {
+            subjectId: string;
+            subjectType: string;
+            tenantId: string;
+            isActive: boolean;
+          },
+          {
+            and,
+            eq,
+          }: {
             and: (...args: boolean[]) => boolean;
             eq: (a: unknown, b: unknown) => boolean;
           },
@@ -248,7 +283,9 @@ export class SubjectService {
         },
       });
 
-      return assignments.map((a: unknown) => this.mapToSubjectRoleAssignment(a));
+      return assignments.map((a: unknown) =>
+        this.mapToSubjectRoleAssignment(a),
+      );
     } catch (error) {
       this.logger.error(`Failed to get subject roles: ${subjectId}`, error);
       throw error;
@@ -264,7 +301,11 @@ export class SubjectService {
     tenantId: string,
   ): Promise<SubjectWithRoles> {
     try {
-      const roles = await this.getSubjectRoles(subjectId, subjectType, tenantId);
+      const roles = await this.getSubjectRoles(
+        subjectId,
+        subjectType,
+        tenantId,
+      );
       const isSuperAdmin = roles.some((r) => r.isSuperAdmin);
 
       return {
@@ -274,7 +315,10 @@ export class SubjectService {
         roles,
       };
     } catch (error) {
-      this.logger.error(`Failed to get subject with roles: ${subjectId}`, error);
+      this.logger.error(
+        `Failed to get subject with roles: ${subjectId}`,
+        error,
+      );
       throw error;
     }
   }
@@ -290,21 +334,27 @@ export class SubjectService {
       const assignments = await this.db.query.subjectRoles.findMany({
         where: (
           sr: { roleId: string; tenantId: string; isActive: boolean },
-          { and, eq }: {
+          {
+            and,
+            eq,
+          }: {
             and: (...args: boolean[]) => boolean;
             eq: (a: unknown, b: unknown) => boolean;
           },
-        ) => and(
-          eq(sr.roleId, roleId),
-          eq(sr.tenantId, tenantId),
-          eq(sr.isActive, true),
-        ),
+        ) =>
+          and(
+            eq(sr.roleId, roleId),
+            eq(sr.tenantId, tenantId),
+            eq(sr.isActive, true),
+          ),
         with: {
           role: true,
         },
       });
 
-      return assignments.map((a: unknown) => this.mapToSubjectRoleAssignment(a));
+      return assignments.map((a: unknown) =>
+        this.mapToSubjectRoleAssignment(a),
+      );
     } catch (error) {
       this.logger.error(`Failed to get subjects with role: ${roleId}`, error);
       throw error;
@@ -319,23 +369,32 @@ export class SubjectService {
       const assignments = await this.db.query.subjectRoles.findMany({
         where: (
           sr: { tenantId: string; isSuperAdmin: boolean; isActive: boolean },
-          { and, eq }: {
+          {
+            and,
+            eq,
+          }: {
             and: (...args: boolean[]) => boolean;
             eq: (a: unknown, b: unknown) => boolean;
           },
-        ) => and(
-          eq(sr.tenantId, tenantId),
-          eq(sr.isSuperAdmin, true),
-          eq(sr.isActive, true),
-        ),
+        ) =>
+          and(
+            eq(sr.tenantId, tenantId),
+            eq(sr.isSuperAdmin, true),
+            eq(sr.isActive, true),
+          ),
         with: {
           role: true,
         },
       });
 
-      return assignments.map((a: unknown) => this.mapToSubjectRoleAssignment(a));
+      return assignments.map((a: unknown) =>
+        this.mapToSubjectRoleAssignment(a),
+      );
     } catch (error) {
-      this.logger.error(`Failed to get super admins for tenant: ${tenantId}`, error);
+      this.logger.error(
+        `Failed to get super admins for tenant: ${tenantId}`,
+        error,
+      );
       throw error;
     }
   }
@@ -351,23 +410,36 @@ export class SubjectService {
     try {
       const assignment = await this.db.query.subjectRoles.findFirst({
         where: (
-          sr: { subjectId: string; subjectType: string; tenantId: string; isSuperAdmin: boolean; isActive: boolean },
-          { and, eq }: {
+          sr: {
+            subjectId: string;
+            subjectType: string;
+            tenantId: string;
+            isSuperAdmin: boolean;
+            isActive: boolean;
+          },
+          {
+            and,
+            eq,
+          }: {
             and: (...args: boolean[]) => boolean;
             eq: (a: unknown, b: unknown) => boolean;
           },
-        ) => and(
-          eq(sr.subjectId, subjectId),
-          eq(sr.subjectType, subjectType),
-          eq(sr.tenantId, tenantId),
-          eq(sr.isSuperAdmin, true),
-          eq(sr.isActive, true),
-        ),
+        ) =>
+          and(
+            eq(sr.subjectId, subjectId),
+            eq(sr.subjectType, subjectType),
+            eq(sr.tenantId, tenantId),
+            eq(sr.isSuperAdmin, true),
+            eq(sr.isActive, true),
+          ),
       });
 
       return !!assignment;
     } catch (error) {
-      this.logger.error(`Failed to check super admin status: ${subjectId}`, error);
+      this.logger.error(
+        `Failed to check super admin status: ${subjectId}`,
+        error,
+      );
       return false;
     }
   }
@@ -385,34 +457,50 @@ export class SubjectService {
       // Find existing role assignment or create one
       const existing = await this.db.query.subjectRoles.findFirst({
         where: (
-          sr: { subjectId: string; subjectType: string; tenantId: string; isActive: boolean },
-          { and, eq }: {
+          sr: {
+            subjectId: string;
+            subjectType: string;
+            tenantId: string;
+            isActive: boolean;
+          },
+          {
+            and,
+            eq,
+          }: {
             and: (...args: boolean[]) => boolean;
             eq: (a: unknown, b: unknown) => boolean;
           },
-        ) => and(
-          eq(sr.subjectId, subjectId),
-          eq(sr.subjectType, subjectType),
-          eq(sr.tenantId, tenantId),
-          eq(sr.isActive, true),
-        ),
+        ) =>
+          and(
+            eq(sr.subjectId, subjectId),
+            eq(sr.subjectType, subjectType),
+            eq(sr.tenantId, tenantId),
+            eq(sr.isActive, true),
+          ),
       });
 
       if (existing) {
-        await this.db.update('flexauth_subject_roles').set({
-          isSuperAdmin: true,
-          assignedBy: grantedBy,
-          updatedAt: new Date(),
-        }).where({ id: (existing as { id: string }).id });
+        await this.db
+          .update("flexauth_subject_roles")
+          .set({
+            isSuperAdmin: true,
+            assignedBy: grantedBy,
+            updatedAt: new Date(),
+          })
+          .where({ id: (existing as { id: string }).id });
       } else {
         // Need a role to grant super admin - use first available role or create system role
-        throw new Error('Subject must have at least one role assignment to grant super admin status');
+        throw new Error(
+          "Subject must have at least one role assignment to grant super admin status",
+        );
       }
 
       // Invalidate cache
       await this.invalidateSubjectCache(subjectId, subjectType);
 
-      this.logger.info(`Super admin granted to ${subjectType}:${subjectId} by ${grantedBy}`);
+      this.logger.info(
+        `Super admin granted to ${subjectType}:${subjectId} by ${grantedBy}`,
+      );
     } catch (error) {
       this.logger.error(`Failed to grant super admin: ${subjectId}`, error);
       throw error;
@@ -430,25 +518,38 @@ export class SubjectService {
     try {
       const assignments = await this.db.query.subjectRoles.findMany({
         where: (
-          sr: { subjectId: string; subjectType: string; tenantId: string; isSuperAdmin: boolean; isActive: boolean },
-          { and, eq }: {
+          sr: {
+            subjectId: string;
+            subjectType: string;
+            tenantId: string;
+            isSuperAdmin: boolean;
+            isActive: boolean;
+          },
+          {
+            and,
+            eq,
+          }: {
             and: (...args: boolean[]) => boolean;
             eq: (a: unknown, b: unknown) => boolean;
           },
-        ) => and(
-          eq(sr.subjectId, subjectId),
-          eq(sr.subjectType, subjectType),
-          eq(sr.tenantId, tenantId),
-          eq(sr.isSuperAdmin, true),
-          eq(sr.isActive, true),
-        ),
+        ) =>
+          and(
+            eq(sr.subjectId, subjectId),
+            eq(sr.subjectType, subjectType),
+            eq(sr.tenantId, tenantId),
+            eq(sr.isSuperAdmin, true),
+            eq(sr.isActive, true),
+          ),
       });
 
       for (const assignment of assignments) {
-        await this.db.update('flexauth_subject_roles').set({
-          isSuperAdmin: false,
-          updatedAt: new Date(),
-        }).where({ id: (assignment as { id: string }).id });
+        await this.db
+          .update("flexauth_subject_roles")
+          .set({
+            isSuperAdmin: false,
+            updatedAt: new Date(),
+          })
+          .where({ id: (assignment as { id: string }).id });
       }
 
       // Invalidate cache
@@ -478,28 +579,39 @@ export class SubjectService {
       await this.revokeSuperAdmin(fromSubjectId, fromSubjectType, tenantId);
 
       // Grant to new super admin (need to ensure they have a role first)
-      const toRoles = await this.getSubjectRoles(toSubjectId, toSubjectType, tenantId);
-      if (toRoles.length === 0) {
-        throw new Error('Target subject must have at least one role assignment');
-      }
-
-      await this.db.update('flexauth_subject_roles').set({
-        isSuperAdmin: true,
-        assignedBy: transferredBy,
-        updatedAt: new Date(),
-      }).where({ id: toRoles[0].id });
-
-      // Log the transfer
-      const transferResult = await this.db.insert('flexauth_super_admin_transfers').values({
-        tenantId,
-        fromSubjectId,
-        fromSubjectType,
+      const toRoles = await this.getSubjectRoles(
         toSubjectId,
         toSubjectType,
-        reason: reason || null,
-        transferredBy,
-        createdAt: new Date(),
-      });
+        tenantId,
+      );
+      if (toRoles.length === 0) {
+        throw new Error(
+          "Target subject must have at least one role assignment",
+        );
+      }
+
+      await this.db
+        .update("flexauth_subject_roles")
+        .set({
+          isSuperAdmin: true,
+          assignedBy: transferredBy,
+          updatedAt: new Date(),
+        })
+        .where({ id: toRoles[0].id });
+
+      // Log the transfer
+      const transferResult = await this.db
+        .insert("flexauth_super_admin_transfers")
+        .values({
+          tenantId,
+          fromSubjectId,
+          fromSubjectType,
+          toSubjectId,
+          toSubjectType,
+          reason: reason || null,
+          transferredBy,
+          createdAt: new Date(),
+        });
 
       const transferId = (transferResult as { id: string }).id;
 
@@ -509,7 +621,9 @@ export class SubjectService {
         this.invalidateSubjectCache(toSubjectId, toSubjectType),
       ]);
 
-      this.logger.info(`Super admin transferred: ${fromSubjectType}:${fromSubjectId} -> ${toSubjectType}:${toSubjectId}`);
+      this.logger.info(
+        `Super admin transferred: ${fromSubjectType}:${fromSubjectId} -> ${toSubjectType}:${toSubjectId}`,
+      );
 
       return {
         id: transferId,
@@ -521,7 +635,10 @@ export class SubjectService {
         createdAt: new Date(),
       };
     } catch (error) {
-      this.logger.error(`Failed to transfer super admin: ${fromSubjectId} -> ${toSubjectId}`, error);
+      this.logger.error(
+        `Failed to transfer super admin: ${fromSubjectId} -> ${toSubjectId}`,
+        error,
+      );
       throw error;
     }
   }
@@ -557,7 +674,7 @@ export class SubjectService {
         result.failed++;
         result.errors.push({
           index: i,
-          error: error instanceof Error ? error.message : 'Unknown error',
+          error: error instanceof Error ? error.message : "Unknown error",
         });
       }
     }
@@ -573,16 +690,23 @@ export class SubjectService {
     subjectType: string,
   ): Promise<void> {
     try {
-      await this.cache.invalidatePattern(`flexauth:${subjectType}:${subjectId}:*`);
+      await this.cache.invalidatePattern(
+        `flexauth:${subjectType}:${subjectId}:*`,
+      );
     } catch (error) {
-      this.logger.warn(`Failed to invalidate subject cache: ${subjectId}`, error);
+      this.logger.warn(
+        `Failed to invalidate subject cache: ${subjectId}`,
+        error,
+      );
     }
   }
 
   /**
    * Map database result to SubjectRoleAssignment
    */
-  private mapToSubjectRoleAssignment(assignment: unknown): SubjectRoleAssignment {
+  private mapToSubjectRoleAssignment(
+    assignment: unknown,
+  ): SubjectRoleAssignment {
     const a = assignment as {
       id: string;
       subjectId: string;
@@ -624,6 +748,8 @@ export class SubjectService {
 /**
  * Create a subject service instance
  */
-export function createSubjectService(config: SubjectServiceConfig): SubjectService {
+export function createSubjectService(
+  config: SubjectServiceConfig,
+): SubjectService {
   return new SubjectService(config);
 }

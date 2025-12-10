@@ -21,7 +21,7 @@ import type {
 import type { RoleInput, AssignRoleOptions } from "@/types/role";
 import type { FlexAuthConfig, Logger } from "@/types/config";
 import { mergeConfig, validateConfig } from "@/types/config";
-import type { CacheAdapter } from "@/adapters/cache-adapter";
+import type { CacheAdapter } from "@/adapters/types";
 import { ConditionEvaluator } from "@/conditions/evaluator";
 import type { PermissionEngineConfig } from "@/engine/check-permission";
 import { checkPermission, checkSuperAdmin } from "@/engine/check-permission";

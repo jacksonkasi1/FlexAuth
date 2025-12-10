@@ -3,7 +3,7 @@
  * Ideal for development, testing, and single-instance deployments
  */
 
-import type { CacheAdapter } from "./cache-adapter";
+import type { CacheAdapter } from "./types";
 
 /**
  * Cache entry with value and expiration time
@@ -137,7 +137,7 @@ export class MemoryAdapter implements CacheAdapter {
    * Set multiple values in cache
    */
   async setMany<T>(
-    entries: Array<{ key: string; value: T; ttlSeconds?: number }>
+    entries: Array<{ key: string; value: T; ttlSeconds?: number }>,
   ): Promise<void> {
     for (const entry of entries) {
       await this.set(entry.key, entry.value, entry.ttlSeconds);

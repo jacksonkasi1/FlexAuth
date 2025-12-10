@@ -3,7 +3,7 @@
  * Cache key builders and TTL constants for the permission engine
  */
 
-import { hashContext as baseHashContext } from "@/adapters/cache-adapter";
+import { hashContext as baseHashContext } from "@/adapters/types";
 
 /**
  * Cache prefix for all FlexAuth keys
@@ -53,7 +53,7 @@ export const CacheKey = {
     subjectId: string,
     resource: string,
     action: string,
-    context?: Record<string, unknown>
+    context?: Record<string, unknown>,
   ): string {
     const base = `${CACHE_PREFIX}:${subjectType}:${subjectId}:${resource}:${action}`;
     if (context && Object.keys(context).length > 0) {
@@ -81,7 +81,7 @@ export const CacheKey = {
   subjectRoles(
     subjectType: string,
     subjectId: string,
-    tenantId: string
+    tenantId: string,
   ): string {
     return `${CACHE_PREFIX}:${subjectType}:${subjectId}:tenant:${tenantId}:roles`;
   },
@@ -104,7 +104,7 @@ export const CacheKey = {
   allPermissions(
     subjectType: string,
     subjectId: string,
-    tenantId: string
+    tenantId: string,
   ): string {
     return `${CACHE_PREFIX}:${subjectType}:${subjectId}:tenant:${tenantId}:all`;
   },

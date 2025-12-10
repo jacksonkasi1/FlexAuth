@@ -4,7 +4,7 @@
  * Uses ioredis for connection management
  */
 
-import type { CacheAdapter } from "./cache-adapter";
+import type { CacheAdapter } from "./types";
 
 /**
  * Redis client interface
@@ -150,7 +150,7 @@ export class RedisAdapter implements CacheAdapter {
         "MATCH",
         pattern,
         "COUNT",
-        this.scanBatchSize
+        this.scanBatchSize,
       );
 
       cursor = nextCursor;
@@ -227,7 +227,7 @@ export class RedisAdapter implements CacheAdapter {
    * Set multiple values in cache
    */
   async setMany<T>(
-    entries: Array<{ key: string; value: T; ttlSeconds?: number }>
+    entries: Array<{ key: string; value: T; ttlSeconds?: number }>,
   ): Promise<void> {
     if (entries.length === 0) {
       return;

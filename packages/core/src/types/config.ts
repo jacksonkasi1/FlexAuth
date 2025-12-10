@@ -3,7 +3,7 @@
  * Used to configure the FlexAuth instance at initialization
  */
 
-import type { CacheAdapter } from '@/adapters/cache-adapter';
+import type { CacheAdapter } from "@/adapters/types";
 
 /**
  * Database adapter interface
@@ -73,7 +73,9 @@ export interface FlexAuthConfig {
 /**
  * Default configuration values
  */
-export const DEFAULT_CONFIG: Required<Omit<FlexAuthConfig, 'db' | 'cache' | 'logger'>> = {
+export const DEFAULT_CONFIG: Required<
+  Omit<FlexAuthConfig, "db" | "cache" | "logger">
+> = {
   defaultDeny: true,
   auditEnabled: true,
   cacheEnabled: true,
@@ -84,9 +86,7 @@ export const DEFAULT_CONFIG: Required<Omit<FlexAuthConfig, 'db' | 'cache' | 'log
 /**
  * Merge user config with defaults
  */
-export function mergeConfig(
-  config: FlexAuthConfig
-): Required<FlexAuthConfig> {
+export function mergeConfig(config: FlexAuthConfig): Required<FlexAuthConfig> {
   return {
     ...DEFAULT_CONFIG,
     ...config,
@@ -100,7 +100,7 @@ export function mergeConfig(
 export function createDefaultLogger(): Logger {
   return {
     debug: (message: string, ...args: unknown[]) => {
-      if (process.env.NODE_ENV === 'development') {
+      if (process.env.NODE_ENV === "development") {
         console.debug(`[FlexAuth] ${message}`, ...args);
       }
     },
@@ -134,14 +134,14 @@ export function createNoopLogger(): Logger {
  */
 export function validateConfig(config: FlexAuthConfig): void {
   if (!config.db) {
-    throw new Error('FlexAuth: Database adapter (db) is required');
+    throw new Error("FlexAuth: Database adapter (db) is required");
   }
 
   if (!config.cache) {
-    throw new Error('FlexAuth: Cache adapter (cache) is required');
+    throw new Error("FlexAuth: Cache adapter (cache) is required");
   }
 
   if (config.cacheTTL !== undefined && config.cacheTTL < 0) {
-    throw new Error('FlexAuth: cacheTTL must be a positive number');
+    throw new Error("FlexAuth: cacheTTL must be a positive number");
   }
 }

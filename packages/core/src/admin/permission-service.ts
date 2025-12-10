@@ -3,15 +3,15 @@
  * Handles all permission-related admin operations
  */
 
-import type { DatabaseAdapter, Logger } from '@/types/config';
-import type { CacheAdapter } from '@/adapters/cache-adapter';
-import type { AppliedCondition } from '@/types/condition';
+import type { DatabaseAdapter, Logger } from "@/types/config";
+import type { CacheAdapter } from "@/adapters/types";
+import type { AppliedCondition } from "@/types/condition";
 import type {
   SetRolePermissionOptions,
   SetSubjectPermissionOptions,
   PermissionMatrixEntry,
   SubjectPermissionMatrix,
-} from './types';
+} from "./types";
 
 /**
  * Permission service configuration
@@ -92,7 +92,10 @@ export class PermissionService {
       const resourceRecord = await this.db.query.resources.findFirst({
         where: (
           r: { key: string; isActive: boolean },
-          { and, eq }: {
+          {
+            and,
+            eq,
+          }: {
             and: (...args: boolean[]) => boolean;
             eq: (a: unknown, b: unknown) => boolean;
           },
@@ -102,7 +105,10 @@ export class PermissionService {
       const actionRecord = await this.db.query.actions.findFirst({
         where: (
           a: { key: string; isActive: boolean },
-          { and, eq }: {
+          {
+            and,
+            eq,
+          }: {
             and: (...args: boolean[]) => boolean;
             eq: (a: unknown, b: unknown) => boolean;
           },
@@ -110,14 +116,16 @@ export class PermissionService {
       });
 
       if (!resourceRecord || !actionRecord) {
-        throw new Error(`Resource '${resource}' or action '${action}' not found`);
+        throw new Error(
+          `Resource '${resource}' or action '${action}' not found`,
+        );
       }
 
       const resourceId = (resourceRecord as { id: string }).id;
       const actionId = (actionRecord as { id: string }).id;
 
       // Create new mapping
-      const result = await this.db.insert('flexauth_resource_actions').values({
+      const result = await this.db.insert("flexauth_resource_actions").values({
         resourceId,
         actionId,
         isActive: true,
@@ -127,7 +135,10 @@ export class PermissionService {
 
       return { id: (result as { id: string }).id };
     } catch (error) {
-      this.logger.error(`Failed to get/create resource-action: ${resource}:${action}`, error);
+      this.logger.error(
+        `Failed to get/create resource-action: ${resource}:${action}`,
+        error,
+      );
       throw error;
     }
   }
@@ -142,29 +153,39 @@ export class PermissionService {
     options: SetRolePermissionOptions,
   ): Promise<void> {
     try {
-      const { id: resourceActionId } = await this.getOrCreateResourceAction(resource, action);
+      const { id: resourceActionId } = await this.getOrCreateResourceAction(
+        resource,
+        action,
+      );
 
       // Check if permission already exists
       const existing = await this.db.query.rolePermissions.findFirst({
         where: (
           rp: { roleId: string; resourceActionId: string },
-          { and, eq }: {
+          {
+            and,
+            eq,
+          }: {
             and: (...args: boolean[]) => boolean;
             eq: (a: string, b: string) => boolean;
           },
-        ) => and(eq(rp.roleId, roleId), eq(rp.resourceActionId, resourceActionId)),
+        ) =>
+          and(eq(rp.roleId, roleId), eq(rp.resourceActionId, resourceActionId)),
       });
 
       if (existing) {
         // Update existing permission
-        await this.db.update('flexauth_role_permissions').set({
-          isAllowed: options.isAllowed,
-          conditions: options.conditions || [],
-          updatedAt: new Date(),
-        }).where({ id: (existing as { id: string }).id });
+        await this.db
+          .update("flexauth_role_permissions")
+          .set({
+            isAllowed: options.isAllowed,
+            conditions: options.conditions || [],
+            updatedAt: new Date(),
+          })
+          .where({ id: (existing as { id: string }).id });
       } else {
         // Create new permission
-        await this.db.insert('flexauth_role_permissions').values({
+        await this.db.insert("flexauth_role_permissions").values({
           roleId,
           resourceActionId,
           isAllowed: options.isAllowed,
@@ -177,9 +198,14 @@ export class PermissionService {
       // Invalidate cache
       await this.invalidateRolePermissionCache(roleId);
 
-      this.logger.info(`Role permission set: ${roleId} - ${resource}:${action} = ${options.isAllowed}`);
+      this.logger.info(
+        `Role permission set: ${roleId} - ${resource}:${action} = ${options.isAllowed}`,
+      );
     } catch (error) {
-      this.logger.error(`Failed to set role permission: ${roleId} - ${resource}:${action}`, error);
+      this.logger.error(
+        `Failed to set role permission: ${roleId} - ${resource}:${action}`,
+        error,
+      );
       throw error;
     }
   }
@@ -193,9 +219,12 @@ export class PermissionService {
     action: string,
   ): Promise<void> {
     try {
-      const { id: resourceActionId } = await this.getOrCreateResourceAction(resource, action);
+      const { id: resourceActionId } = await this.getOrCreateResourceAction(
+        resource,
+        action,
+      );
 
-      await this.db.delete('flexauth_role_permissions').where({
+      await this.db.delete("flexauth_role_permissions").where({
         roleId,
         resourceActionId,
       });
@@ -203,9 +232,14 @@ export class PermissionService {
       // Invalidate cache
       await this.invalidateRolePermissionCache(roleId);
 
-      this.logger.info(`Role permission removed: ${roleId} - ${resource}:${action}`);
+      this.logger.info(
+        `Role permission removed: ${roleId} - ${resource}:${action}`,
+      );
     } catch (error) {
-      this.logger.error(`Failed to remove role permission: ${roleId} - ${resource}:${action}`, error);
+      this.logger.error(
+        `Failed to remove role permission: ${roleId} - ${resource}:${action}`,
+        error,
+      );
       throw error;
     }
   }
@@ -222,37 +256,52 @@ export class PermissionService {
     options: SetSubjectPermissionOptions,
   ): Promise<void> {
     try {
-      const { id: resourceActionId } = await this.getOrCreateResourceAction(resource, action);
+      const { id: resourceActionId } = await this.getOrCreateResourceAction(
+        resource,
+        action,
+      );
 
       // Check if permission already exists
       const existing = await this.db.query.subjectPermissions.findFirst({
         where: (
-          sp: { subjectId: string; subjectType: string; tenantId: string; resourceActionId: string },
-          { and, eq }: {
+          sp: {
+            subjectId: string;
+            subjectType: string;
+            tenantId: string;
+            resourceActionId: string;
+          },
+          {
+            and,
+            eq,
+          }: {
             and: (...args: boolean[]) => boolean;
             eq: (a: string, b: string) => boolean;
           },
-        ) => and(
-          eq(sp.subjectId, subjectId),
-          eq(sp.subjectType, subjectType),
-          eq(sp.tenantId, tenantId),
-          eq(sp.resourceActionId, resourceActionId),
-        ),
+        ) =>
+          and(
+            eq(sp.subjectId, subjectId),
+            eq(sp.subjectType, subjectType),
+            eq(sp.tenantId, tenantId),
+            eq(sp.resourceActionId, resourceActionId),
+          ),
       });
 
       if (existing) {
         // Update existing permission
-        await this.db.update('flexauth_subject_permissions').set({
-          isAllowed: options.isAllowed,
-          conditions: options.conditions || [],
-          expiresAt: options.expiresAt || null,
-          reason: options.reason || null,
-          grantedBy: options.grantedBy || null,
-          updatedAt: new Date(),
-        }).where({ id: (existing as { id: string }).id });
+        await this.db
+          .update("flexauth_subject_permissions")
+          .set({
+            isAllowed: options.isAllowed,
+            conditions: options.conditions || [],
+            expiresAt: options.expiresAt || null,
+            reason: options.reason || null,
+            grantedBy: options.grantedBy || null,
+            updatedAt: new Date(),
+          })
+          .where({ id: (existing as { id: string }).id });
       } else {
         // Create new permission
-        await this.db.insert('flexauth_subject_permissions').values({
+        await this.db.insert("flexauth_subject_permissions").values({
           subjectId,
           subjectType,
           tenantId,
@@ -270,9 +319,14 @@ export class PermissionService {
       // Invalidate cache
       await this.invalidateSubjectPermissionCache(subjectId, subjectType);
 
-      this.logger.info(`Subject permission set: ${subjectType}:${subjectId} - ${resource}:${action} = ${options.isAllowed}`);
+      this.logger.info(
+        `Subject permission set: ${subjectType}:${subjectId} - ${resource}:${action} = ${options.isAllowed}`,
+      );
     } catch (error) {
-      this.logger.error(`Failed to set subject permission: ${subjectId} - ${resource}:${action}`, error);
+      this.logger.error(
+        `Failed to set subject permission: ${subjectId} - ${resource}:${action}`,
+        error,
+      );
       throw error;
     }
   }
@@ -288,9 +342,12 @@ export class PermissionService {
     action: string,
   ): Promise<void> {
     try {
-      const { id: resourceActionId } = await this.getOrCreateResourceAction(resource, action);
+      const { id: resourceActionId } = await this.getOrCreateResourceAction(
+        resource,
+        action,
+      );
 
-      await this.db.delete('flexauth_subject_permissions').where({
+      await this.db.delete("flexauth_subject_permissions").where({
         subjectId,
         subjectType,
         tenantId,
@@ -300,9 +357,14 @@ export class PermissionService {
       // Invalidate cache
       await this.invalidateSubjectPermissionCache(subjectId, subjectType);
 
-      this.logger.info(`Subject permission removed: ${subjectType}:${subjectId} - ${resource}:${action}`);
+      this.logger.info(
+        `Subject permission removed: ${subjectType}:${subjectId} - ${resource}:${action}`,
+      );
     } catch (error) {
-      this.logger.error(`Failed to remove subject permission: ${subjectId} - ${resource}:${action}`, error);
+      this.logger.error(
+        `Failed to remove subject permission: ${subjectId} - ${resource}:${action}`,
+        error,
+      );
       throw error;
     }
   }
@@ -338,12 +400,12 @@ export class PermissionService {
         };
 
         return {
-          resource: perm.resourceAction?.resource?.key || '',
-          action: perm.resourceAction?.action?.key || '',
+          resource: perm.resourceAction?.resource?.key || "",
+          action: perm.resourceAction?.action?.key || "",
           isAllowed: perm.isAllowed,
           conditions: perm.conditions || [],
           source: roleId,
-          sourceType: 'role' as const,
+          sourceType: "role" as const,
         };
       });
     } catch (error) {
@@ -364,15 +426,19 @@ export class PermissionService {
       const permissions = await this.db.query.subjectPermissions.findMany({
         where: (
           sp: { subjectId: string; subjectType: string; tenantId: string },
-          { and, eq }: {
+          {
+            and,
+            eq,
+          }: {
             and: (...args: boolean[]) => boolean;
             eq: (a: string, b: string) => boolean;
           },
-        ) => and(
-          eq(sp.subjectId, subjectId),
-          eq(sp.subjectType, subjectType),
-          eq(sp.tenantId, tenantId),
-        ),
+        ) =>
+          and(
+            eq(sp.subjectId, subjectId),
+            eq(sp.subjectType, subjectType),
+            eq(sp.tenantId, tenantId),
+          ),
         with: {
           resourceAction: {
             with: {
@@ -394,16 +460,19 @@ export class PermissionService {
         };
 
         return {
-          resource: perm.resourceAction?.resource?.key || '',
-          action: perm.resourceAction?.action?.key || '',
+          resource: perm.resourceAction?.resource?.key || "",
+          action: perm.resourceAction?.action?.key || "",
           isAllowed: perm.isAllowed,
           conditions: perm.conditions || [],
-          source: 'direct',
-          sourceType: 'direct' as const,
+          source: "direct",
+          sourceType: "direct" as const,
         };
       });
     } catch (error) {
-      this.logger.error(`Failed to get subject direct permissions: ${subjectId}`, error);
+      this.logger.error(
+        `Failed to get subject direct permissions: ${subjectId}`,
+        error,
+      );
       throw error;
     }
   }
@@ -420,17 +489,26 @@ export class PermissionService {
       // Get subject's roles
       const subjectRoles = await this.db.query.subjectRoles.findMany({
         where: (
-          sr: { subjectId: string; subjectType: string; tenantId: string; isActive: boolean },
-          { and, eq }: {
+          sr: {
+            subjectId: string;
+            subjectType: string;
+            tenantId: string;
+            isActive: boolean;
+          },
+          {
+            and,
+            eq,
+          }: {
             and: (...args: boolean[]) => boolean;
             eq: (a: unknown, b: unknown) => boolean;
           },
-        ) => and(
-          eq(sr.subjectId, subjectId),
-          eq(sr.subjectType, subjectType),
-          eq(sr.tenantId, tenantId),
-          eq(sr.isActive, true),
-        ),
+        ) =>
+          and(
+            eq(sr.subjectId, subjectId),
+            eq(sr.subjectType, subjectType),
+            eq(sr.tenantId, tenantId),
+            eq(sr.isActive, true),
+          ),
         with: {
           role: true,
         },
@@ -444,7 +522,7 @@ export class PermissionService {
 
       // Get all permissions from roles
       const rolePermissions: PermissionMatrixEntry[] = [];
-      const roles: SubjectPermissionMatrix['roles'] = [];
+      const roles: SubjectPermissionMatrix["roles"] = [];
 
       for (const sr of subjectRoles) {
         const subjectRole = sr as {
@@ -493,7 +571,10 @@ export class PermissionService {
         permissions: Array.from(permissionMap.values()),
       };
     } catch (error) {
-      this.logger.error(`Failed to get subject permission matrix: ${subjectId}`, error);
+      this.logger.error(
+        `Failed to get subject permission matrix: ${subjectId}`,
+        error,
+      );
       throw error;
     }
   }
@@ -536,7 +617,10 @@ export class PermissionService {
       await this.cache.invalidatePattern(`flexauth:role:${roleId}:*`);
       await this.cache.invalidatePattern(`flexauth:*:role:${roleId}:*`);
     } catch (error) {
-      this.logger.warn(`Failed to invalidate role permission cache: ${roleId}`, error);
+      this.logger.warn(
+        `Failed to invalidate role permission cache: ${roleId}`,
+        error,
+      );
     }
   }
 
@@ -548,9 +632,14 @@ export class PermissionService {
     subjectType: string,
   ): Promise<void> {
     try {
-      await this.cache.invalidatePattern(`flexauth:${subjectType}:${subjectId}:*`);
+      await this.cache.invalidatePattern(
+        `flexauth:${subjectType}:${subjectId}:*`,
+      );
     } catch (error) {
-      this.logger.warn(`Failed to invalidate subject permission cache: ${subjectId}`, error);
+      this.logger.warn(
+        `Failed to invalidate subject permission cache: ${subjectId}`,
+        error,
+      );
     }
   }
 }
@@ -558,6 +647,8 @@ export class PermissionService {
 /**
  * Create a permission service instance
  */
-export function createPermissionService(config: PermissionServiceConfig): PermissionService {
+export function createPermissionService(
+  config: PermissionServiceConfig,
+): PermissionService {
   return new PermissionService(config);
 }

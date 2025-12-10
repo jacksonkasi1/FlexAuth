@@ -4,15 +4,10 @@
  */
 
 // Cache adapter interface and utilities
-export {
-  type CacheAdapter,
-  CACHE_TTL,
-  CacheKeys,
-  hashContext,
-} from './cache-adapter';
+export { type CacheAdapter, CACHE_TTL, hashContext } from "./types";
 
 // Memory adapter (development/testing)
-export { MemoryAdapter, createMemoryAdapter } from './memory-adapter';
+export { MemoryAdapter, createMemoryAdapter } from "./memory-adapter";
 
 // Redis adapter (production)
-export { RedisAdapter, createRedisAdapter } from './redis-adapter';
+export { RedisAdapter, createRedisAdapter } from "./redis-adapter";

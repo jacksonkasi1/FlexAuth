@@ -115,7 +115,6 @@ export {
 export {
   type CacheAdapter,
   CACHE_TTL,
-  CacheKeys,
   hashContext,
   MemoryAdapter,
   createMemoryAdapter,
