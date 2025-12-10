@@ -63,7 +63,7 @@ export interface CacheAdapter {
 }
 
 /**
- * Default TTL values for different cache types
+ * Default TTL values for different cache types (in seconds)
  */
 export const CACHE_TTL = {
   /** Individual permission check: 5 minutes */
@@ -80,6 +80,15 @@ export const CACHE_TTL = {
 
   /** Resource/Action definitions: 1 hour */
   DEFINITIONS: 3600,
+
+  /** Super admin status: 5 minutes */
+  SUPER_ADMIN: 300,
+
+  /** Subject roles: 5 minutes */
+  SUBJECT_ROLES: 300,
+
+  /** Resource actions: 10 minutes */
+  RESOURCE_ACTIONS: 600,
 } as const;
 
 /**
@@ -110,8 +119,8 @@ export const CacheKeys = {
   /**
    * Build a subject invalidation pattern
    */
-  subjectPattern(subjectId: string): string {
-    return `flexauth:*:${subjectId}:*`;
+  subjectPattern(subjectType: string, subjectId: string): string {
+    return `flexauth:${subjectType}:${subjectId}:*`;
   },
 
   /**
@@ -134,17 +143,45 @@ export const CacheKeys = {
   resourceAction(resource: string, action: string): string {
     return `flexauth:ra:${resource}:${action}`;
   },
+
+  /**
+   * Build a super admin cache key
+   */
+  superAdmin(subjectType: string, subjectId: string): string {
+    return `flexauth:superadmin:${subjectType}:${subjectId}`;
+  },
+
+  /**
+   * Build a subject roles cache key
+   */
+  subjectRoles(subjectType: string, subjectId: string, tenantId: string): string {
+    return `flexauth:${subjectType}:${subjectId}:tenant:${tenantId}:roles`;
+  },
+
+  /**
+   * Build a resource action ID cache key
+   */
+  resourceActionId(resource: string, action: string): string {
+    return `flexauth:ra:${resource}:${action}:id`;
+  },
 } as const;
 
 /**
  * Hash context object for cache key generation
+ * Creates a deterministic short hash for context objects
  */
 export function hashContext(context: Record<string, unknown>): string {
-  // Simple hash for context - use deterministic stringification
+  // Sort keys for deterministic stringification
   const sorted = JSON.stringify(context, Object.keys(context).sort());
-  // Use btoa for browser compatibility or Buffer for Node
-  if (typeof btoa !== 'undefined') {
-    return btoa(sorted).slice(0, 16);
+
+  // Simple hash function
+  let hash = 0;
+  for (let i = 0; i < sorted.length; i++) {
+    const char = sorted.charCodeAt(i);
+    hash = ((hash << 5) - hash) + char;
+    hash = hash & hash; // Convert to 32-bit integer
   }
-  return Buffer.from(sorted).toString('base64').slice(0, 16);
+
+  // Convert to base36 for shorter string
+  return Math.abs(hash).toString(36);
 }

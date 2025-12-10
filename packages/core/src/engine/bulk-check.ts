@@ -173,7 +173,11 @@ export async function getAllPermissions(
 
   // Check cache first
   if (cacheEnabled) {
-    const cacheKey = CacheKey.allPermissions(subject.id, tenantId);
+    const cacheKey = CacheKey.allPermissions(
+      subject.type,
+      subject.id,
+      tenantId,
+    );
     const cached = await cache.get<PermissionsMap>(cacheKey);
     if (cached) {
       logger.debug(`All permissions cache hit for ${subject.id}`);
@@ -225,7 +229,11 @@ export async function getAllPermissions(
 
     // Cache result (shorter TTL since it's aggregated)
     if (cacheEnabled) {
-      const cacheKey = CacheKey.allPermissions(subject.id, tenantId);
+      const cacheKey = CacheKey.allPermissions(
+        subject.type,
+        subject.id,
+        tenantId,
+      );
       await cache.set(cacheKey, permissions, CacheTTL.ALL_PERMISSIONS);
     }
   } catch (error) {

@@ -6,7 +6,7 @@
  */
 
 // Main FlexAuth class
-export { FlexAuth, createFlexAuth } from './flexauth';
+export { FlexAuth, createFlexAuth } from "./flexauth";
 
 // Types
 export {
@@ -109,7 +109,7 @@ export {
   createAuditLogInput,
   createAuditQueryOptions,
   matchesAuditQuery,
-} from './types';
+} from "./types";
 
 // Cache Adapters
 export {
@@ -121,7 +121,7 @@ export {
   createMemoryAdapter,
   RedisAdapter,
   createRedisAdapter,
-} from './adapters';
+} from "./adapters";
 
 // Conditions
 export {
@@ -134,31 +134,26 @@ export {
   approvalRequiredCondition,
   type ApprovalChecker,
   type ApprovalRequiredContext,
-
   ownRecordsHandler,
   ownRecordsCondition,
   type OwnRecordsContext,
-
   sameDepartmentHandler,
   sameDepartmentCondition,
   type SameDepartmentContext,
-
   businessHoursHandler,
   businessHoursCondition,
   isWithinBusinessHours,
   DEFAULT_BUSINESS_HOURS,
   type BusinessHoursParams,
   type BusinessHoursContext,
-
   ipWhitelistHandler,
   ipWhitelistCondition,
   isValidIpAddress,
   isValidCidr,
   type IpWhitelistParams,
   type IpWhitelistContext,
-
   builtInConditions,
-} from './conditions';
+} from "./conditions";
 
 // Engine
 export {
@@ -181,7 +176,7 @@ export {
   checkAny,
   checkAll,
   filterByPermission,
-} from './engine';
+} from "./engine";
 
 // Utilities
 export {
@@ -198,4 +193,54 @@ export {
   isFlexAuthError,
   isPermissionDeniedError,
   getUserFriendlyMessage,
-} from './utils';
+} from "./utils";
+
+// Admin Module
+export {
+  // Types
+  type CreateRoleOptions,
+  type UpdateRoleOptions,
+  type SetRolePermissionOptions,
+  type SetSubjectPermissionOptions,
+  type AssignRoleToSubjectOptions,
+  type AuditLogQueryOptions as AdminAuditLogQueryOptions,
+  type CreateRoleResult,
+  type PermissionMatrixEntry,
+  type SubjectPermissionMatrix,
+  type RoleWithPermissions as AdminRoleWithPermissions,
+  type SuperAdminTransferRecord,
+  type TenantStats,
+  type BatchOperationResult,
+
+  // Services
+  RoleService,
+  createRoleService,
+  type RoleServiceConfig,
+  PermissionService,
+  createPermissionService,
+  type PermissionServiceConfig,
+  type ResourceActionPair,
+  SubjectService,
+  createSubjectService,
+  type SubjectServiceConfig,
+  type SubjectRoleAssignment,
+  type SubjectWithRoles,
+  AuditService,
+  createAuditService,
+  type AuditServiceConfig,
+  type AuditLogEntry,
+  type AuditLogStats,
+  type CreateAuditLogInput,
+  TenantService,
+  createTenantService,
+  type TenantServiceConfig,
+  type TenantSettings as AdminTenantSettings,
+  type CreateTenantOptions,
+  type UpdateTenantOptions,
+  type TenantRecord,
+
+  // Factory
+  createAdminServices,
+  type AdminServicesConfig,
+  type AdminServices,
+} from "./admin";
