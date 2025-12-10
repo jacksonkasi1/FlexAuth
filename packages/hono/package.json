@@ -1,6 +1,6 @@
 {
   "name": "@flexauth/hono",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "Hono middleware for FlexAuth RBAC",
   "repository": {
     "type": "git",
