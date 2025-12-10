@@ -15,7 +15,7 @@
     },
     "packages/core": {
       "name": "@flexauth/core",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "dependencies": {
         "ioredis": "^5.3.0",
       },
@@ -63,6 +63,20 @@
       },
       "peerDependencies": {
         "express": ">=4.0.0",
+      },
+    },
+    "packages/hono": {
+      "name": "@flexauth/hono",
+      "version": "1.0.0",
+      "dependencies": {
+        "@flexauth/core": "workspace:*",
+      },
+      "devDependencies": {
+        "hono": "^4.0.0",
+        "typescript": "^5.3.0",
+      },
+      "peerDependencies": {
+        "hono": "^4.0.0",
       },
     },
     "packages/react": {
@@ -148,6 +162,8 @@
     "@flexauth/drizzle": ["@flexauth/drizzle@workspace:packages/drizzle"],
 
     "@flexauth/express": ["@flexauth/express@workspace:packages/express"],
+
+    "@flexauth/hono": ["@flexauth/hono@workspace:packages/hono"],
 
     "@flexauth/react": ["@flexauth/react@workspace:packages/react"],
 
