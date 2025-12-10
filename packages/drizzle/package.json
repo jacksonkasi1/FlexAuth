@@ -1,7 +1,11 @@
 {
   "name": "@flexauth/drizzle",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "FlexAuth Drizzle ORM Integration - Database schema and migrations",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/jacksonkasi1/FlexAuth.git"
+  },
   "type": "module",
   "main": "./dist/index.js",
   "module": "./dist/index.js",

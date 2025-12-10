@@ -1,7 +1,11 @@
 {
   "name": "@flexauth/hono",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Hono middleware for FlexAuth RBAC",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/jacksonkasi1/FlexAuth.git"
+  },
   "type": "module",
   "main": "./dist/index.js",
   "module": "./dist/index.js",

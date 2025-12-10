@@ -1,7 +1,11 @@
 {
   "name": "@flexauth/express",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "FlexAuth Express.js Integration - Middleware and helpers for Express",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/jacksonkasi1/FlexAuth.git"
+  },
   "type": "module",
   "main": "./dist/index.js",
   "module": "./dist/index.js",
