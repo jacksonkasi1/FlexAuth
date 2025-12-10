@@ -1,0 +1,49 @@
+{
+  "name": "flexauth",
+  "version": "1.0.0",
+  "description": "Flexible Role-Based Access Control System - Plug-and-play RBAC for any project",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "bun run build:core && bun run build:drizzle && bun run build:express && bun run build:react",
+    "build:core": "cd packages/core && bun run build",
+    "build:drizzle": "cd packages/drizzle && bun run build",
+    "build:express": "cd packages/express && bun run build",
+    "build:react": "cd packages/react && bun run build",
+    "dev": "bun run --watch packages/core/src/index.ts",
+    "test": "bun test",
+    "lint": "eslint packages --ext .ts,.tsx",
+    "format": "prettier --write \"packages/**/*.{ts,tsx}\"",
+    "typecheck": "tsc --noEmit",
+    "clean": "rm -rf packages/*/dist"
+  },
+  "workspaces": [
+    "packages/*"
+  ],
+  "devDependencies": {
+    "@types/bun": "^1.1.0",
+    "@types/node": "^20.10.0",
+    "@typescript-eslint/eslint-plugin": "^7.0.0",
+    "@typescript-eslint/parser": "^7.0.0",
+    "eslint": "^8.56.0",
+    "prettier": "^3.2.0",
+    "typescript": "^5.3.0"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/your-org/flexauth"
+  },
+  "keywords": [
+    "rbac",
+    "permissions",
+    "authorization",
+    "access-control",
+    "roles",
+    "typescript"
+  ],
+  "author": "",
+  "license": "MIT"
+}

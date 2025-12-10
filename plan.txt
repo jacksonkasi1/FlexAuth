@@ -1,0 +1,3063 @@
+flex auth
+
+
+FlexAuth RBAC - Complete Technical PRD
+Flexible Role-Based Access Control System
+
+📋 Table of Contents
+	1	Overview
+	2	Core Concepts
+	3	Architecture
+	4	Schema Design
+	5	Package Structure
+	6	Core SDK Implementation
+	7	Caching Strategy
+	8	Backend Integration
+	9	Frontend Integration
+	10	Admin SDK
+	11	Usage Examples
+	12	Migration & Setup
+
+1. Overview
+1.1 What is FlexAuth?
+FlexAuth is a flexible, tenant-aware RBAC system designed to be:
+	•	Plug-and-play - Import and configure in minutes
+	•	Developer-defined resources - Define resources/actions in code
+	•	Admin-controlled rules - Super admins create permission rules via UI
+	•	Blazing fast - Redis caching for instant permission checks
+	•	Framework agnostic - Works with Express, Fastify, Next.js, etc.
+1.2 Inspiration & Comparison
+
+text
+
+
+┌─────────────────────────────────────────────────────────────────────────────┐
+│                        PERMIT.IO vs FLEXAUTH                                │
+├─────────────────────────────────────────────────────────────────────────────┤
+│                                                                             │
+│   PERMIT.IO (SaaS)                    FLEXAUTH (Self-Hosted)               │
+│   ├── Cloud-hosted                    ├── Your database                    │
+│   ├── Pay per MAU                     ├── Free & open source               │
+│   ├── External dependency             ├── Full control                     │
+│   ├── SDK integration                 ├── SDK integration                  │
+│   └── UI for policy management        └── UI for policy management         │
+│                                                                             │
+│   USAGE COMPARISON:                                                         │
+│                                                                             │
+│   // Permit.io                        // FlexAuth                          │
+│   permit.check(user, 'read', 'doc')   flexAuth.can(user, 'read', 'doc')   │
+│                                                                             │
+│   ✅ Same simplicity, full ownership                                       │
+│                                                                             │
+└─────────────────────────────────────────────────────────────────────────────┘
+1.3 Key Terminology (Aligned with Industry Standards)
+Term
+Description
+Example
+Tenant
+Organization/Hospital/Company
+hospital_123
+Resource
+Entity being protected
+document, case, user
+Action
+Operation on a resource
+create, read, update, delete
+Role
+Named set of permissions
+admin, doctor, nurse
+Subject
+User or entity requesting access
+user_456
+Rule
+Permission assignment
+doctor CAN edit ON case
+Condition
+Contextual constraint
+only_after_approval, own_records
+
+2. Core Concepts
+2.1 Permission Resolution Flow
+
+text
+
+
+┌─────────────────────────────────────────────────────────────────────────────┐
+│                      PERMISSION RESOLUTION FLOW                             │
+├─────────────────────────────────────────────────────────────────────────────┤
+│                                                                             │
+│   REQUEST: Can user_123 perform "edit" on "case:456"?                      │
+│                                                                             │
+│   ┌─────────────────┐                                                       │
+│   │  1. CHECK CACHE │ ────────────────────────────────┐                    │
+│   │    (Redis)      │                                 │                    │
+│   └────────┬────────┘                                 │                    │
+│            │                                          │                    │
+│       Cache Miss                                 Cache Hit                  │
+│            │                                          │                    │
+│            ▼                                          │                    │
+│   ┌─────────────────┐                                 │                    │
+│   │ 2. USER-LEVEL   │                                 │                    │
+│   │   PERMISSIONS   │                                 │                    │
+│   │   (Direct)      │                                 │                    │
+│   └────────┬────────┘                                 │                    │
+│            │                                          │                    │
+│       Not Found ────────────────┐                     │                    │
+│            │                    │                     │                    │
+│        Found                    ▼                     │                    │
+│            │           ┌─────────────────┐            │                    │
+│            │           │ 3. ROLE-LEVEL   │            │                    │
+│            │           │   PERMISSIONS   │            │                    │
+│            │           └────────┬────────┘            │                    │
+│            │                    │                     │                    │
+│            │               Not Found                  │                    │
+│            │                    │                     │                    │
+│            │                    ▼                     │                    │
+│            │           ┌─────────────────┐            │                    │
+│            │           │   4. DEFAULT    │            │                    │
+│            │           │      DENY       │            │                    │
+│            │           └────────┬────────┘            │                    │
+│            │                    │                     │                    │
+│            ▼                    ▼                     ▼                    │
+│   ┌─────────────────────────────────────────────────────────────┐          │
+│   │              5. EVALUATE CONDITIONS                         │          │
+│   │   (approval_required, ownership, time_based, etc.)         │          │
+│   └─────────────────────────────────────────────────────────────┘          │
+│                                │                                            │
+│                                ▼                                            │
+│                       ┌─────────────────┐                                   │
+│                       │   6. CACHE &    │                                   │
+│                       │     RETURN      │                                   │
+│                       │   ✅ or ❌      │                                   │
+│                       └─────────────────┘                                   │
+│                                                                             │
+└─────────────────────────────────────────────────────────────────────────────┘
+2.2 Three-Layer Permission Model
+
+text
+
+
+┌─────────────────────────────────────────────────────────────────────────────┐
+│                     THREE-LAYER PERMISSION MODEL                            │
+├─────────────────────────────────────────────────────────────────────────────┤
+│                                                                             │
+│   LAYER 1: DEVELOPER DEFINES (Code)                                        │
+│   ┌─────────────────────────────────────────────────────────────────────┐  │
+│   │                                                                     │  │
+│   │   Resources: ['case', 'document', 'discharge_summary', 'user']     │  │
+│   │                                                                     │  │
+│   │   Actions: ['create', 'read', 'update', 'delete', 'approve',       │  │
+│   │             'share', 'download', 'upload']                          │  │
+│   │                                                                     │  │
+│   │   Conditions: ['approval_required', 'own_records', 'same_dept']    │  │
+│   │                                                                     │  │
+│   └─────────────────────────────────────────────────────────────────────┘  │
+│                                    │                                        │
+│                                    ▼                                        │
+│   LAYER 2: SUPER ADMIN CONFIGURES (UI)                                     │
+│   ┌─────────────────────────────────────────────────────────────────────┐  │
+│   │                                                                     │  │
+│   │   Roles:       [Admin, Doctor, Nurse, MT, Receptionist]            │  │
+│   │                                                                     │  │
+│   │   Rules:       Doctor CAN [read, update, approve] ON case          │  │
+│   │                Nurse CAN [read, upload] ON document                 │  │
+│   │                MT CAN [read, update] ON discharge_summary           │  │
+│   │                                                                     │  │
+│   │   Conditions:  Share ON case REQUIRES approval_required            │  │
+│   │                Download ON document REQUIRES approval_required      │  │
+│   │                                                                     │  │
+│   └─────────────────────────────────────────────────────────────────────┘  │
+│                                    │                                        │
+│                                    ▼                                        │
+│   LAYER 3: RUNTIME CHECK (SDK)                                             │
+│   ┌─────────────────────────────────────────────────────────────────────┐  │
+│   │                                                                     │  │
+│   │   flexAuth.can(user, 'approve', 'case', { caseId: '123' })        │  │
+│   │                           │                                         │  │
+│   │                           ▼                                         │  │
+│   │                    ✅ ALLOW / ❌ DENY                               │  │
+│   │                                                                     │  │
+│   └─────────────────────────────────────────────────────────────────────┘  │
+│                                                                             │
+└─────────────────────────────────────────────────────────────────────────────┘
+
+3. Architecture
+3.1 System Architecture
+
+text
+
+
+┌─────────────────────────────────────────────────────────────────────────────┐
+│                         FLEXAUTH ARCHITECTURE                               │
+├─────────────────────────────────────────────────────────────────────────────┤
+│                                                                             │
+│                              YOUR APPLICATION                               │
+│   ┌─────────────────────────────────────────────────────────────────────┐  │
+│   │                                                                     │  │
+│   │   ┌──────────────┐    ┌──────────────┐    ┌──────────────┐         │  │
+│   │   │   Frontend   │    │   Backend    │    │   Admin UI   │         │  │
+│   │   │    (React)   │    │  (Express)   │    │   (React)    │         │  │
+│   │   └──────┬───────┘    └──────┬───────┘    └──────┬───────┘         │  │
+│   │          │                   │                   │                  │  │
+│   └──────────┼───────────────────┼───────────────────┼──────────────────┘  │
+│              │                   │                   │                      │
+│              ▼                   ▼                   ▼                      │
+│   ┌─────────────────────────────────────────────────────────────────────┐  │
+│   │                                                                     │  │
+│   │                      @flexauth/core                                 │  │
+│   │   ┌─────────────────────────────────────────────────────────────┐  │  │
+│   │   │                                                             │  │  │
+│   │   │  ┌─────────────┐  ┌─────────────┐  ┌─────────────────────┐ │  │  │
+│   │   │  │  FlexAuth   │  │  Middleware │  │  React Provider     │ │  │  │
+│   │   │  │    Core     │  │   (can)     │  │  & Hooks            │ │  │  │
+│   │   │  └──────┬──────┘  └──────┬──────┘  └──────────┬──────────┘ │  │  │
+│   │   │         │                │                    │            │  │  │
+│   │   └─────────┼────────────────┼────────────────────┼────────────┘  │  │
+│   │             │                │                    │               │  │
+│   │             ▼                ▼                    ▼               │  │
+│   │   ┌─────────────────────────────────────────────────────────────┐│  │
+│   │   │                    Permission Engine                        ││  │
+│   │   │  ┌──────────────────────────────────────────────────────┐  ││  │
+│   │   │  │  check() → Cache Check → DB Query → Condition Eval   │  ││  │
+│   │   │  └──────────────────────────────────────────────────────┘  ││  │
+│   │   └─────────────────────────────────────────────────────────────┘│  │
+│   │                              │                                    │  │
+│   └──────────────────────────────┼────────────────────────────────────┘  │
+│                                  │                                        │
+│              ┌───────────────────┼───────────────────┐                    │
+│              │                   │                   │                    │
+│              ▼                   ▼                   ▼                    │
+│   ┌──────────────────┐ ┌──────────────────┐ ┌──────────────────┐         │
+│   │      Redis       │ │    PostgreSQL    │ │   Your Tables    │         │
+│   │     (Cache)      │ │  (FlexAuth DB)   │ │  (Users, etc.)   │         │
+│   └──────────────────┘ └──────────────────┘ └──────────────────┘         │
+│                                                                           │
+└───────────────────────────────────────────────────────────────────────────┘
+3.2 Package Structure
+
+text
+
+
+┌─────────────────────────────────────────────────────────────────────────────┐
+│                         PACKAGE STRUCTURE                                   │
+├─────────────────────────────────────────────────────────────────────────────┤
+│                                                                             │
+│   @flexauth/core                    @flexauth/react                        │
+│   ├── FlexAuth (main class)         ├── FlexAuthProvider                   │
+│   ├── PermissionEngine              ├── usePermissions                     │
+│   ├── CacheAdapter                  ├── useCan                             │
+│   ├── DrizzleAdapter                ├── <Can> component                    │
+│   ├── ConditionEvaluator            ├── <ProtectedRoute>                   │
+│   └── Types & Schemas               └── <ProtectedButton>                  │
+│                                                                             │
+│   @flexauth/express                 @flexauth/admin                        │
+│   ├── flexAuthMiddleware            ├── PermissionMatrix                   │
+│   ├── requirePermission()           ├── RoleManager                        │
+│   ├── can() helper                  ├── ResourceExplorer                   │
+│   └── Error handlers                ├── AuditLog                           │
+│                                     └── SuperAdminTransfer                 │
+│                                                                             │
+│   @flexauth/drizzle                                                        │
+│   ├── Schema definitions                                                   │
+│   ├── Migration helpers                                                    │
+│   └── Query builders                                                       │
+│                                                                             │
+└─────────────────────────────────────────────────────────────────────────────┘
+
+4. Schema Design
+4.1 Complete Drizzle Schema
+
+TypeScript
+
+
+// @flexauth/drizzle/schema.ts
+
+import {
+  pgTable,
+  uuid,
+  varchar,
+  boolean,
+  timestamp,
+  jsonb,
+  text,
+  uniqueIndex,
+  index,
+  primaryKey
+} from 'drizzle-orm/pg-core';
+import { relations } from 'drizzle-orm';
+
+// ============================================
+// 1. RESOURCES (Developer-defined, seeded from code)
+// ============================================
+export const resources = pgTable('flexauth_resources', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  key: varchar('key', { length: 100 }).notNull().unique(), // e.g., 'case', 'document'
+  displayName: varchar('display_name', { length: 255 }).notNull(),
+  description: text('description'),
+
+  // Metadata for UI
+  icon: varchar('icon', { length: 50 }), // e.g., 'file', 'folder', 'user'
+  category: varchar('category', { length: 100 }), // e.g., 'Medical', 'Admin'
+
+  isActive: boolean('is_active').default(true),
+  createdAt: timestamp('created_at').defaultNow(),
+  updatedAt: timestamp('updated_at').defaultNow(),
+});
+
+// ============================================
+// 2. ACTIONS (Developer-defined, seeded from code)
+// ============================================
+export const actions = pgTable('flexauth_actions', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  key: varchar('key', { length: 100 }).notNull().unique(), // e.g., 'create', 'read'
+  displayName: varchar('display_name', { length: 255 }).notNull(),
+  description: text('description'),
+
+  // Grouping for UI
+  category: varchar('category', { length: 50 }), // 'crud', 'workflow', 'custom'
+
+  isActive: boolean('is_active').default(true),
+  createdAt: timestamp('created_at').defaultNow(),
+  updatedAt: timestamp('updated_at').defaultNow(),
+});
+
+// ============================================
+// 3. RESOURCE-ACTION MAPPING (Which actions apply to which resources)
+// ============================================
+export const resourceActions = pgTable('flexauth_resource_actions', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  resourceId: uuid('resource_id').notNull().references(() => resources.id, { onDelete: 'cascade' }),
+  actionId: uuid('action_id').notNull().references(() => actions.id, { onDelete: 'cascade' }),
+
+  // Conditions that can apply to this resource-action pair
+  availableConditions: jsonb('available_conditions').$type<string[]>().default([]),
+
+  // Default condition (if any) - e.g., 'approval_required' for share
+  defaultCondition: varchar('default_condition', { length: 100 }),
+
+  isActive: boolean('is_active').default(true),
+  createdAt: timestamp('created_at').defaultNow(),
+}, (table) => ({
+  uniqueResourceAction: uniqueIndex('unique_resource_action')
+    .on(table.resourceId, table.actionId),
+}));
+
+// ============================================
+// 4. CONDITIONS (Developer-defined contextual rules)
+// ============================================
+export const conditions = pgTable('flexauth_conditions', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  key: varchar('key', { length: 100 }).notNull().unique(),
+  displayName: varchar('display_name', { length: 255 }).notNull(),
+  description: text('description'),
+
+  // Handler function name (for runtime evaluation)
+  handler: varchar('handler', { length: 100 }).notNull(),
+
+  // Parameters schema for the condition
+  paramsSchema: jsonb('params_schema').$type<Record<string, any>>(),
+
+  isActive: boolean('is_active').default(true),
+  createdAt: timestamp('created_at').defaultNow(),
+});
+
+// ============================================
+// 5. TENANTS (Organizations/Hospitals)
+// ============================================
+export const tenants = pgTable('flexauth_tenants', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  key: varchar('key', { length: 100 }).notNull().unique(), // e.g., 'hospital_123'
+  name: varchar('name', { length: 255 }).notNull(),
+
+  // Settings
+  settings: jsonb('settings').$type<{
+    requireApprovalForShare?: boolean;
+    requireApprovalForDownload?: boolean;
+    approvalReminderHours?: number;
+    [key: string]: any;
+  }>().default({}),
+
+  isActive: boolean('is_active').default(true),
+  createdAt: timestamp('created_at').defaultNow(),
+  updatedAt: timestamp('updated_at').defaultNow(),
+});
+
+// ============================================
+// 6. ROLES (Admin-created per tenant)
+// ============================================
+export const roles = pgTable('flexauth_roles', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  tenantId: uuid('tenant_id').notNull().references(() => tenants.id, { onDelete: 'cascade' }),
+
+  key: varchar('key', { length: 100 }).notNull(), // e.g., 'admin', 'doctor'
+  displayName: varchar('display_name', { length: 255 }).notNull(),
+  description: text('description'),
+
+  // Role hierarchy (optional)
+  parentRoleId: uuid('parent_role_id').references(() => roles.id),
+
+  // System roles can't be deleted
+  isSystem: boolean('is_system').default(false),
+
+  isActive: boolean('is_active').default(true),
+  createdAt: timestamp('created_at').defaultNow(),
+  updatedAt: timestamp('updated_at').defaultNow(),
+}, (table) => ({
+  uniqueTenantRole: uniqueIndex('unique_tenant_role')
+    .on(table.tenantId, table.key),
+}));
+
+// ============================================
+// 7. ROLE PERMISSIONS (Admin-configured)
+// ============================================
+export const rolePermissions = pgTable('flexauth_role_permissions', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  roleId: uuid('role_id').notNull().references(() => roles.id, { onDelete: 'cascade' }),
+  resourceActionId: uuid('resource_action_id').notNull()
+    .references(() => resourceActions.id, { onDelete: 'cascade' }),
+
+  // Permission state
+  isAllowed: boolean('is_allowed').notNull().default(false),
+
+  // Conditions for this permission
+  conditions: jsonb('conditions').$type<Array<{
+    conditionKey: string;
+    params?: Record<string, any>;
+  }>>().default([]),
+
+  createdAt: timestamp('created_at').defaultNow(),
+  updatedAt: timestamp('updated_at').defaultNow(),
+}, (table) => ({
+  uniqueRoleResourceAction: uniqueIndex('unique_role_resource_action')
+    .on(table.roleId, table.resourceActionId),
+}));
+
+// ============================================
+// 8. SUBJECT ROLES (User-to-Role mapping)
+// ============================================
+export const subjectRoles = pgTable('flexauth_subject_roles', {
+  id: uuid('id').defaultRandom().primaryKey(),
+
+  // Flexible subject mapping
+  subjectType: varchar('subject_type', { length: 50 }).notNull().default('user'), // 'user', 'service', 'api_key'
+  subjectId: varchar('subject_id', { length: 255 }).notNull(), // Your user ID
+
+  roleId: uuid('role_id').notNull().references(() => roles.id, { onDelete: 'cascade' }),
+  tenantId: uuid('tenant_id').notNull().references(() => tenants.id, { onDelete: 'cascade' }),
+
+  // Super admin flag
+  isSuperAdmin: boolean('is_super_admin').default(false),
+
+  // Scope (optional - for department-level access)
+  scope: jsonb('scope').$type<{
+    departmentId?: string;
+    [key: string]: any;
+  }>(),
+
+  assignedBy: varchar('assigned_by', { length: 255 }),
+  assignedAt: timestamp('assigned_at').defaultNow(),
+  expiresAt: timestamp('expires_at'),
+
+  isActive: boolean('is_active').default(true),
+}, (table) => ({
+  uniqueSubjectRole: uniqueIndex('unique_subject_role')
+    .on(table.subjectType, table.subjectId, table.roleId, table.tenantId),
+  indexSubject: index('idx_subject')
+    .on(table.subjectType, table.subjectId),
+}));
+
+// ============================================
+// 9. SUBJECT PERMISSIONS (Direct user overrides)
+// ============================================
+export const subjectPermissions = pgTable('flexauth_subject_permissions', {
+  id: uuid('id').defaultRandom().primaryKey(),
+
+  subjectType: varchar('subject_type', { length: 50 }).notNull().default('user'),
+  subjectId: varchar('subject_id', { length: 255 }).notNull(),
+  tenantId: uuid('tenant_id').notNull().references(() => tenants.id, { onDelete: 'cascade' }),
+
+  resourceActionId: uuid('resource_action_id').notNull()
+    .references(() => resourceActions.id, { onDelete: 'cascade' }),
+
+  // Override permission
+  isAllowed: boolean('is_allowed').notNull(),
+
+  // Conditions
+  conditions: jsonb('conditions').$type<Array<{
+    conditionKey: string;
+    params?: Record<string, any>;
+  }>>().default([]),
+
+  // Audit
+  grantedBy: varchar('granted_by', { length: 255 }),
+  reason: text('reason'),
+
+  createdAt: timestamp('created_at').defaultNow(),
+  updatedAt: timestamp('updated_at').defaultNow(),
+  expiresAt: timestamp('expires_at'),
+}, (table) => ({
+  uniqueSubjectPermission: uniqueIndex('unique_subject_permission')
+    .on(table.subjectType, table.subjectId, table.tenantId, table.resourceActionId),
+}));
+
+// ============================================
+// 10. AUDIT LOG
+// ============================================
+export const auditLogs = pgTable('flexauth_audit_logs', {
+  id: uuid('id').defaultRandom().primaryKey(),
+
+  tenantId: uuid('tenant_id').references(() => tenants.id),
+  subjectType: varchar('subject_type', { length: 50 }).notNull(),
+  subjectId: varchar('subject_id', { length: 255 }).notNull(),
+
+  // What was checked/performed
+  action: varchar('action', { length: 100 }).notNull(),
+  resource: varchar('resource', { length: 100 }).notNull(),
+  resourceId: varchar('resource_id', { length: 255 }),
+
+  // Result
+  decision: varchar('decision', { length: 20 }).notNull(), // 'allow', 'deny'
+  reason: text('reason'),
+
+  // Context
+  context: jsonb('context').$type<Record<string, any>>(),
+
+  // Request info
+  ipAddress: varchar('ip_address', { length: 45 }),
+  userAgent: text('user_agent'),
+
+  createdAt: timestamp('created_at').defaultNow(),
+}, (table) => ({
+  indexTenantCreated: index('idx_audit_tenant_created')
+    .on(table.tenantId, table.createdAt),
+  indexSubjectCreated: index('idx_audit_subject_created')
+    .on(table.subjectType, table.subjectId, table.createdAt),
+}));
+
+// ============================================
+// 11. SUPER ADMIN TRANSFER LOG
+// ============================================
+export const superAdminTransfers = pgTable('flexauth_super_admin_transfers', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  tenantId: uuid('tenant_id').notNull().references(() => tenants.id, { onDelete: 'cascade' }),
+
+  fromSubjectId: varchar('from_subject_id', { length: 255 }).notNull(),
+  toSubjectId: varchar('to_subject_id', { length: 255 }).notNull(),
+
+  reason: text('reason'),
+  transferredAt: timestamp('transferred_at').defaultNow(),
+});
+
+// ============================================
+// RELATIONS
+// ============================================
+export const resourcesRelations = relations(resources, ({ many }) => ({
+  resourceActions: many(resourceActions),
+}));
+
+export const actionsRelations = relations(actions, ({ many }) => ({
+  resourceActions: many(resourceActions),
+}));
+
+export const resourceActionsRelations = relations(resourceActions, ({ one, many }) => ({
+  resource: one(resources, {
+    fields: [resourceActions.resourceId],
+    references: [resources.id],
+  }),
+  action: one(actions, {
+    fields: [resourceActions.actionId],
+    references: [actions.id],
+  }),
+  rolePermissions: many(rolePermissions),
+  subjectPermissions: many(subjectPermissions),
+}));
+
+export const rolesRelations = relations(roles, ({ one, many }) => ({
+  tenant: one(tenants, {
+    fields: [roles.tenantId],
+    references: [tenants.id],
+  }),
+  parentRole: one(roles, {
+    fields: [roles.parentRoleId],
+    references: [roles.id],
+  }),
+  permissions: many(rolePermissions),
+  subjects: many(subjectRoles),
+}));
+
+export const tenantsRelations = relations(tenants, ({ many }) => ({
+  roles: many(roles),
+  subjectRoles: many(subjectRoles),
+  subjectPermissions: many(subjectPermissions),
+}));
+4.2 Entity Relationship Diagram
+
+text
+
+
+┌─────────────────────────────────────────────────────────────────────────────┐
+│                      ENTITY RELATIONSHIP DIAGRAM                            │
+├─────────────────────────────────────────────────────────────────────────────┤
+│                                                                             │
+│   DEVELOPER-DEFINED                         ADMIN-CONFIGURED               │
+│   (Seeded from code)                        (Created via UI)               │
+│                                                                             │
+│   ┌─────────────┐      ┌─────────────┐      ┌─────────────────────┐        │
+│   │  RESOURCES  │      │   ACTIONS   │      │      TENANTS        │        │
+│   │─────────────│      │─────────────│      │─────────────────────│        │
+│   │ id          │      │ id          │      │ id                  │        │
+│   │ key ●───────┼──┐   │ key ●───────┼──┐   │ key                 │        │
+│   │ displayName │  │   │ displayName │  │   │ name                │        │
+│   │ description │  │   │ category    │  │   │ settings            │        │
+│   └─────────────┘  │   └─────────────┘  │   └──────────┬──────────┘        │
+│                    │                    │              │                    │
+│                    ▼                    ▼              │                    │
+│              ┌─────────────────────────────────┐       │                    │
+│              │      RESOURCE_ACTIONS           │       │                    │
+│              │─────────────────────────────────│       │                    │
+│              │ id                              │       │                    │
+│              │ resourceId ●                    │       │                    │
+│              │ actionId ●                      │       │                    │
+│              │ availableConditions             │       │                    │
+│              │ defaultCondition                │       │                    │
+│              └───────────────┬─────────────────┘       │                    │
+│                              │                         │                    │
+│        ┌─────────────────────┼─────────────────────────┘                    │
+│        │                     │                                              │
+│        ▼                     │                                              │
+│   ┌─────────────┐            │                                              │
+│   │   ROLES     │            │                                              │
+│   │─────────────│            │                                              │
+│   │ id          │            │                                              │
+│   │ tenantId ●  │            │                                              │
+│   │ key         │◄───────────┼──────────────────────────┐                   │
+│   │ displayName │            │                          │                   │
+│   │ parentRoleId│            │                          │                   │
+│   └──────┬──────┘            │                          │                   │
+│          │                   │                          │                   │
+│          │                   ▼                          │                   │
+│          │         ┌─────────────────────┐              │                   │
+│          │         │  ROLE_PERMISSIONS   │              │                   │
+│          │         │─────────────────────│              │                   │
+│          │         │ id                  │              │                   │
+│          └────────▶│ roleId ●            │              │                   │
+│                    │ resourceActionId ●  │              │                   │
+│                    │ isAllowed           │              │                   │
+│                    │ conditions          │              │                   │
+│                    └─────────────────────┘              │                   │
+│                                                         │                   │
+│   YOUR USER TABLE          FLEXAUTH MAPPINGS            │                   │
+│   ┌─────────────┐      ┌─────────────────────┐         │                   │
+│   │   USERS     │      │   SUBJECT_ROLES     │         │                   │
+│   │─────────────│      │─────────────────────│         │                   │
+│   │ id ●────────┼─────▶│ subjectId           │         │                   │
+│   │ email       │      │ subjectType         │         │                   │
+│   │ name        │      │ roleId ●────────────┼─────────┘                   │
+│   │ hospitalId  │      │ tenantId ●          │                             │
+│   └─────────────┘      │ isSuperAdmin        │                             │
+│                        │ scope               │                             │
+│                        └─────────────────────┘                             │
+│                                                                             │
+│                        ┌─────────────────────┐                             │
+│                        │ SUBJECT_PERMISSIONS │                             │
+│                        │─────────────────────│                             │
+│                        │ subjectId           │  (Direct overrides)         │
+│                        │ resourceActionId ●  │                             │
+│                        │ isAllowed           │                             │
+│                        │ conditions          │                             │
+│                        └─────────────────────┘                             │
+│                                                                             │
+└─────────────────────────────────────────────────────────────────────────────┘
+
+5. Package Structure
+5.1 Directory Structure
+
+text
+
+
+flexauth/
+├── packages/
+│   ├── core/                          # Main SDK
+│   │   ├── src/
+│   │   │   ├── index.ts              # Main exports
+│   │   │   ├── FlexAuth.ts           # Main class
+│   │   │   ├── PermissionEngine.ts   # Permission resolution
+│   │   │   ├── ConditionEvaluator.ts # Condition handling
+│   │   │   ├── types/
+│   │   │   │   ├── index.ts
+│   │   │   │   ├── resources.ts
+│   │   │   │   ├── permissions.ts
+│   │   │   │   └── conditions.ts
+│   │   │   ├── adapters/
+│   │   │   │   ├── CacheAdapter.ts   # Abstract cache
+│   │   │   │   ├── RedisAdapter.ts   # Redis implementation
+│   │   │   │   └── MemoryAdapter.ts  # In-memory (dev)
+│   │   │   └── utils/
+│   │   │       ├── logger.ts
+│   │   │       └── errors.ts
+│   │   ├── package.json
+│   │   └── tsconfig.json
+│   │
+│   ├── drizzle/                       # Drizzle integration
+│   │   ├── src/
+│   │   │   ├── index.ts
+│   │   │   ├── schema.ts             # All table schemas
+│   │   │   ├── DrizzleAdapter.ts     # DB operations
+│   │   │   ├── migrations/           # Migration helpers
+│   │   │   └── seed.ts               # Seed resources/actions
+│   │   └── package.json
+│   │
+│   ├── express/                       # Express middleware
+│   │   ├── src/
+│   │   │   ├── index.ts
+│   │   │   ├── middleware.ts
+│   │   │   ├── decorators.ts         # @RequirePermission()
+│   │   │   └── helpers.ts
+│   │   └── package.json
+│   │
+│   ├── react/                         # React integration
+│   │   ├── src/
+│   │   │   ├── index.ts
+│   │   │   ├── FlexAuthProvider.tsx
+│   │   │   ├── hooks/
+│   │   │   │   ├── usePermissions.ts
+│   │   │   │   ├── useCan.ts
+│   │   │   │   └── useRole.ts
+│   │   │   └── components/
+│   │   │       ├── Can.tsx
+│   │   │       ├── ProtectedRoute.tsx
+│   │   │       └── ProtectedButton.tsx
+│   │   └── package.json
+│   │
+│   └── admin/                         # Admin UI components
+│       ├── src/
+│       │   ├── index.ts
+│       │   ├── components/
+│       │   │   ├── PermissionMatrix.tsx
+│       │   │   ├── RoleManager.tsx
+│       │   │   ├── ResourceExplorer.tsx
+│       │   │   └── AuditLogViewer.tsx
+│       │   └── hooks/
+│       │       └── useAdminApi.ts
+│       └── package.json
+│
+├── examples/
+│   ├── express-example/
+│   ├── nextjs-example/
+│   └── hospital-app/
+│
+└── docs/
+    ├── getting-started.md
+    ├── configuration.md
+    └── api-reference.md
+
+6. Core SDK Implementation
+6.1 Main FlexAuth Class
+
+TypeScript
+
+
+// @flexauth/core/src/FlexAuth.ts
+
+import { PermissionEngine } from './PermissionEngine';
+import { ConditionEvaluator } from './ConditionEvaluator';
+import { CacheAdapter } from './adapters/CacheAdapter';
+import {
+  FlexAuthConfig,
+  ResourceDefinition,
+  ActionDefinition,
+  ConditionDefinition,
+  PermissionCheck,
+  Subject,
+  CheckContext
+} from './types';
+
+export class FlexAuth {
+  private engine: PermissionEngine;
+  private conditionEvaluator: ConditionEvaluator;
+  private cache: CacheAdapter;
+  private config: FlexAuthConfig;
+
+  // Registered resources and actions (from developer)
+  private resources: Map<string, ResourceDefinition> = new Map();
+  private actions: Map<string, ActionDefinition> = new Map();
+  private conditions: Map<string, ConditionDefinition> = new Map();
+
+  constructor(config: FlexAuthConfig) {
+    this.config = config;
+    this.cache = config.cache;
+    this.conditionEvaluator = new ConditionEvaluator();
+    this.engine = new PermissionEngine({
+      db: config.db,
+      cache: this.cache,
+      conditionEvaluator: this.conditionEvaluator,
+    });
+  }
+
+  // ==========================================
+  // DEVELOPER CONFIGURATION API
+  // ==========================================
+
+  /**
+   * Define a resource (call during app init)
+   */
+  defineResource(resource: ResourceDefinition): this {
+    this.resources.set(resource.key, resource);
+    return this;
+  }
+
+  /**
+   * Define multiple resources at once
+   */
+  defineResources(resources: ResourceDefinition[]): this {
+    resources.forEach(r => this.defineResource(r));
+    return this;
+  }
+
+  /**
+   * Define an action (call during app init)
+   */
+  defineAction(action: ActionDefinition): this {
+    this.actions.set(action.key, action);
+    return this;
+  }
+
+  /**
+   * Define multiple actions at once
+   */
+  defineActions(actions: ActionDefinition[]): this {
+    actions.forEach(a => this.defineAction(a));
+    return this;
+  }
+
+  /**
+   * Define a condition with handler
+   */
+  defineCondition(condition: ConditionDefinition): this {
+    this.conditions.set(condition.key, condition);
+    this.conditionEvaluator.register(condition.key, condition.handler);
+    return this;
+  }
+
+  /**
+   * Map resource to allowed actions
+   */
+  mapResourceActions(resourceKey: string, actionKeys: string[]): this {
+    const resource = this.resources.get(resourceKey);
+    if (resource) {
+      resource.actions = actionKeys;
+    }
+    return this;
+  }
+
+  /**
+   * Sync definitions to database (call during startup)
+   */
+  async sync(): Promise<void> {
+    await this.engine.syncResources(Array.from(this.resources.values()));
+    await this.engine.syncActions(Array.from(this.actions.values()));
+    await this.engine.syncConditions(Array.from(this.conditions.values()));
+    await this.engine.syncResourceActions(this.resources);
+  }
+
+  // ==========================================
+  // PERMISSION CHECK API (Like Permit.io)
+  // ==========================================
+
+  /**
+   * Main permission check - Simple API
+   *
+   * @example
+   * await flexAuth.can(userId, 'edit', 'case');
+   * await flexAuth.can(userId, 'share', 'document', { documentId: '123' });
+   */
+  async can(
+    subject: string | Subject,
+    action: string,
+    resource: string,
+    context?: CheckContext
+  ): Promise<boolean> {
+    const result = await this.check(subject, action, resource, context);
+    return result.allowed;
+  }
+
+  /**
+   * Detailed permission check with reason
+   */
+  async check(
+    subject: string | Subject,
+    action: string,
+    resource: string,
+    context?: CheckContext
+  ): Promise<PermissionCheck> {
+    const subjectObj = this.normalizeSubject(subject);
+
+    return this.engine.check({
+      subject: subjectObj,
+      action,
+      resource,
+      context: context || {},
+    });
+  }
+
+  /**
+   * Bulk permission check (for UI)
+   */
+  async checkBulk(
+    subject: string | Subject,
+    checks: Array<{ action: string; resource: string; context?: CheckContext }>
+  ): Promise<Record<string, boolean>> {
+    const subjectObj = this.normalizeSubject(subject);
+    const results: Record<string, boolean> = {};
+
+    // Check cache first for all
+    const cachePromises = checks.map(async (check) => {
+      const key = `${check.resource}:${check.action}`;
+      const cached = await this.engine.checkCached(subjectObj, check.action, check.resource);
+      return { key, cached };
+    });
+
+    const cacheResults = await Promise.all(cachePromises);
+    const uncached: typeof checks = [];
+
+    cacheResults.forEach((result, index) => {
+      if (result.cached !== null) {
+        results[result.key] = result.cached;
+      } else {
+        uncached.push(checks[index]);
+      }
+    });
+
+    // Check uncached in parallel
+    if (uncached.length > 0) {
+      const dbResults = await Promise.all(
+        uncached.map(check => this.check(subjectObj, check.action, check.resource, check.context))
+      );
+
+      uncached.forEach((check, index) => {
+        const key = `${check.resource}:${check.action}`;
+        results[key] = dbResults[index].allowed;
+      });
+    }
+
+    return results;
+  }
+
+  /**
+   * Get all permissions for a subject (for UI rendering)
+   */
+  async getAllPermissions(
+    subject: string | Subject,
+    tenantId: string
+  ): Promise<Record<string, Record<string, boolean>>> {
+    const subjectObj = this.normalizeSubject(subject);
+    return this.engine.getAllPermissions(subjectObj, tenantId);
+  }
+
+  // ==========================================
+  // ADMIN API
+  // ==========================================
+
+  /**
+   * Get admin interface for managing permissions
+   */
+  get admin() {
+    return {
+      // Role management
+      createRole: (tenantId: string, role: { key: string; displayName: string }) =>
+        this.engine.createRole(tenantId, role),
+
+      updateRole: (roleId: string, data: Partial<{ displayName: string; isActive: boolean }>) =>
+        this.engine.updateRole(roleId, data),
+
+      deleteRole: (roleId: string) =>
+        this.engine.deleteRole(roleId),
+
+      getRoles: (tenantId: string) =>
+        this.engine.getRoles(tenantId),
+
+      // Permission management
+      setRolePermission: (roleId: string, resource: string, action: string, config: {
+        isAllowed: boolean;
+        conditions?: Array<{ conditionKey: string; params?: Record<string, any> }>;
+      }) => this.engine.setRolePermission(roleId, resource, action, config),
+
+      setSubjectPermission: (subjectId: string, tenantId: string, resource: string, action: string, config: {
+        isAllowed: boolean;
+        conditions?: Array<{ conditionKey: string; params?: Record<string, any> }>;
+        grantedBy?: string;
+        reason?: string;
+      }) => this.engine.setSubjectPermission(subjectId, tenantId, resource, action, config),
+
+      removeSubjectPermission: (subjectId: string, tenantId: string, resource: string, action: string) =>
+        this.engine.removeSubjectPermission(subjectId, tenantId, resource, action),
+
+      // Subject-Role assignment
+      assignRole: (subjectId: string, roleId: string, tenantId: string, options?: {
+        isSuperAdmin?: boolean;
+        scope?: Record<string, any>;
+        assignedBy?: string;
+      }) => this.engine.assignRole(subjectId, roleId, tenantId, options),
+
+      unassignRole: (subjectId: string, roleId: string, tenantId: string) =>
+        this.engine.unassignRole(subjectId, roleId, tenantId),
+
+      // Super Admin
+      transferSuperAdmin: (fromSubjectId: string, toSubjectId: string, tenantId: string, reason?: string) =>
+        this.engine.transferSuperAdmin(fromSubjectId, toSubjectId, tenantId, reason),
+
+      // Permission matrix
+      getPermissionMatrix: (tenantId: string) =>
+        this.engine.getPermissionMatrix(tenantId),
+
+      // Resources & Actions info
+      getResources: () => Array.from(this.resources.values()),
+      getActions: () => Array.from(this.actions.values()),
+      getConditions: () => Array.from(this.conditions.values()),
+
+      // Audit
+      getAuditLogs: (tenantId: string, options?: { subjectId?: string; limit?: number; offset?: number }) =>
+        this.engine.getAuditLogs(tenantId, options),
+    };
+  }
+
+  // ==========================================
+  // CACHE MANAGEMENT
+  // ==========================================
+
+  /**
+   * Invalidate cache for a subject
+   */
+  async invalidateSubject(subjectId: string): Promise<void> {
+    await this.cache.invalidatePattern(`flexauth:subject:${subjectId}:*`);
+  }
+
+  /**
+   * Invalidate cache for a role (affects all subjects with that role)
+   */
+  async invalidateRole(roleId: string): Promise<void> {
+    const subjects = await this.engine.getSubjectsWithRole(roleId);
+    await Promise.all(subjects.map(s => this.invalidateSubject(s)));
+  }
+
+  /**
+   * Invalidate all cache for a tenant
+   */
+  async invalidateTenant(tenantId: string): Promise<void> {
+    await this.cache.invalidatePattern(`flexauth:tenant:${tenantId}:*`);
+  }
+
+  // ==========================================
+  // HELPERS
+  // ==========================================
+
+  private normalizeSubject(subject: string | Subject): Subject {
+    if (typeof subject === 'string') {
+      return { id: subject, type: 'user' };
+    }
+    return subject;
+  }
+}
+6.2 Permission Engine
+
+TypeScript
+
+
+// @flexauth/core/src/PermissionEngine.ts
+
+import {
+  Subject,
+  PermissionCheck,
+  CheckRequest,
+  ResourceDefinition,
+  ActionDefinition,
+  ConditionDefinition
+} from './types';
+import { CacheAdapter } from './adapters/CacheAdapter';
+import { ConditionEvaluator } from './ConditionEvaluator';
+
+interface PermissionEngineConfig {
+  db: any; // Drizzle instance
+  cache: CacheAdapter;
+  conditionEvaluator: ConditionEvaluator;
+}
+
+export class PermissionEngine {
+  private db: any;
+  private cache: CacheAdapter;
+  private conditionEvaluator: ConditionEvaluator;
+
+  // Cache TTL in seconds
+  private readonly CACHE_TTL = 300; // 5 minutes
+
+  constructor(config: PermissionEngineConfig) {
+    this.db = config.db;
+    this.cache = config.cache;
+    this.conditionEvaluator = config.conditionEvaluator;
+  }
+
+  /**
+   * Main permission check with caching
+   */
+  async check(request: CheckRequest): Promise<PermissionCheck> {
+    const { subject, action, resource, context } = request;
+
+    // Generate cache key
+    const cacheKey = this.getCacheKey(subject, action, resource, context);
+
+    // Check cache first
+    const cached = await this.cache.get<PermissionCheck>(cacheKey);
+    if (cached) {
+      return cached;
+    }
+
+    // Resolve permission
+    const result = await this.resolvePermission(request);
+
+    // Cache result
+    await this.cache.set(cacheKey, result, this.CACHE_TTL);
+
+    // Log to audit (async, don't wait)
+    this.logAudit(request, result).catch(console.error);
+
+    return result;
+  }
+
+  /**
+   * Check cache only (for bulk operations)
+   */
+  async checkCached(subject: Subject, action: string, resource: string): Promise<boolean | null> {
+    const cacheKey = this.getCacheKey(subject, action, resource);
+    const cached = await this.cache.get<PermissionCheck>(cacheKey);
+    return cached ? cached.allowed : null;
+  }
+
+  /**
+   * Core permission resolution logic
+   */
+  private async resolvePermission(request: CheckRequest): Promise<PermissionCheck> {
+    const { subject, action, resource, context } = request;
+
+    // 1. Check if super admin
+    const isSuperAdmin = await this.isSuperAdmin(subject);
+    if (isSuperAdmin) {
+      return {
+        allowed: true,
+        reason: 'Super admin access',
+        resolvedBy: 'super_admin'
+      };
+    }
+
+    // 2. Get resource-action ID
+    const resourceAction = await this.getResourceAction(resource, action);
+    if (!resourceAction) {
+      return {
+        allowed: false,
+        reason: `Action '${action}' is not valid for resource '${resource}'`,
+        resolvedBy: 'invalid_action'
+      };
+    }
+
+    // 3. Check subject-level permission (override)
+    const subjectPermission = await this.getSubjectPermission(
+      subject,
+      resourceAction.id,
+      context.tenantId
+    );
+
+    if (subjectPermission !== null) {
+      // Check conditions if any
+      if (subjectPermission.conditions?.length > 0) {
+        const conditionResult = await this.evaluateConditions(
+          subjectPermission.conditions,
+          context
+        );
+
+        if (!conditionResult.passed) {
+          return {
+            allowed: false,
+            reason: conditionResult.reason,
+            resolvedBy: 'condition_failed',
+            condition: conditionResult.failedCondition
+          };
+        }
+      }
+
+      return {
+        allowed: subjectPermission.isAllowed,
+        reason: subjectPermission.isAllowed
+          ? 'Direct permission granted'
+          : 'Direct permission denied',
+        resolvedBy: 'subject_permission'
+      };
+    }
+
+    // 4. Check role-level permissions
+    const roles = await this.getSubjectRoles(subject, context.tenantId);
+
+    for (const role of roles) {
+      const rolePermission = await this.getRolePermission(role.id, resourceAction.id);
+
+      if (rolePermission && rolePermission.isAllowed) {
+        // Check conditions if any
+        if (rolePermission.conditions?.length > 0) {
+          const conditionResult = await this.evaluateConditions(
+            rolePermission.conditions,
+            context
+          );
+
+          if (!conditionResult.passed) {
+            continue; // Try next role
+          }
+        }
+
+        return {
+          allowed: true,
+          reason: `Granted via role: ${role.displayName}`,
+          resolvedBy: 'role_permission',
+          role: role.key
+        };
+      }
+    }
+
+    // 5. Check parent roles (inheritance)
+    for (const role of roles) {
+      if (role.parentRoleId) {
+        const inherited = await this.checkInheritedPermission(
+          role.parentRoleId,
+          resourceAction.id,
+          context
+        );
+
+        if (inherited.allowed) {
+          return {
+            ...inherited,
+            reason: `Inherited from parent role`,
+            resolvedBy: 'inherited_permission'
+          };
+        }
+      }
+    }
+
+    // 6. Default deny
+    return {
+      allowed: false,
+      reason: "You don't have permission to perform this action. Please contact your Admin.",
+      resolvedBy: 'default_deny'
+    };
+  }
+
+  /**
+   * Evaluate conditions
+   */
+  private async evaluateConditions(
+    conditions: Array<{ conditionKey: string; params?: Record<string, any> }>,
+    context: Record<string, any>
+  ): Promise<{ passed: boolean; reason?: string; failedCondition?: string }> {
+    for (const condition of conditions) {
+      const result = await this.conditionEvaluator.evaluate(
+        condition.conditionKey,
+        context,
+        condition.params
+      );
+
+      if (!result.passed) {
+        return {
+          passed: false,
+          reason: result.reason,
+          failedCondition: condition.conditionKey
+        };
+      }
+    }
+
+    return { passed: true };
+  }
+
+  /**
+   * Get all permissions for a subject (for UI)
+   */
+  async getAllPermissions(
+    subject: Subject,
+    tenantId: string
+  ): Promise<Record<string, Record<string, boolean>>> {
+    const cacheKey = `flexauth:subject:${subject.id}:tenant:${tenantId}:all`;
+
+    const cached = await this.cache.get<Record<string, Record<string, boolean>>>(cacheKey);
+    if (cached) return cached;
+
+    const permissions: Record<string, Record<string, boolean>> = {};
+
+    // Get all resource-actions
+    const resourceActions = await this.db.query.resourceActions.findMany({
+      with: {
+        resource: true,
+        action: true
+      }
+    });
+
+    // Check each permission
+    for (const ra of resourceActions) {
+      const resourceKey = ra.resource.key;
+      const actionKey = ra.action.key;
+
+      if (!permissions[resourceKey]) {
+        permissions[resourceKey] = {};
+      }
+
+      const result = await this.check({
+        subject,
+        action: actionKey,
+        resource: resourceKey,
+        context: { tenantId }
+      });
+
+      permissions[resourceKey][actionKey] = result.allowed;
+    }
+
+    // Cache for shorter time since it's aggregated
+    await this.cache.set(cacheKey, permissions, 60);
+
+    return permissions;
+  }
+
+  /**
+   * Get permission matrix for admin UI
+   */
+  async getPermissionMatrix(tenantId: string): Promise<any[]> {
+    // Complex query to get all subjects with their effective permissions
+    const query = `
+      WITH subject_data AS (
+        SELECT DISTINCT
+          sr.subject_id,
+          sr.subject_type,
+          sr.is_super_admin,
+          r.id as role_id,
+          r.key as role_key,
+          r.display_name as role_display_name
+        FROM flexauth_subject_roles sr
+        JOIN flexauth_roles r ON sr.role_id = r.id
+        WHERE sr.tenant_id = $1 AND sr.is_active = true
+      ),
+      resource_action_list AS (
+        SELECT
+          ra.id as resource_action_id,
+          res.key as resource_key,
+          res.display_name as resource_display_name,
+          act.key as action_key,
+          act.display_name as action_display_name
+        FROM flexauth_resource_actions ra
+        JOIN flexauth_resources res ON ra.resource_id = res.id
+        JOIN flexauth_actions act ON ra.action_id = act.id
+        WHERE ra.is_active = true
+      ),
+      effective_permissions AS (
+        SELECT
+          sd.subject_id,
+          sd.subject_type,
+          sd.is_super_admin,
+          sd.role_key,
+          sd.role_display_name,
+          ral.resource_key,
+          ral.action_key,
+          CASE
+            WHEN sd.is_super_admin THEN true
+            WHEN sp.is_allowed IS NOT NULL THEN sp.is_allowed
+            WHEN rp.is_allowed IS NOT NULL THEN rp.is_allowed
+            ELSE false
+          END as is_allowed,
+          CASE
+            WHEN sp.is_allowed IS NOT NULL THEN 'subject'
+            WHEN rp.is_allowed IS NOT NULL THEN 'role'
+            ELSE 'default'
+          END as permission_source
+        FROM subject_data sd
+        CROSS JOIN resource_action_list ral
+        LEFT JOIN flexauth_subject_permissions sp
+          ON sp.subject_id = sd.subject_id
+          AND sp.resource_action_id = ral.resource_action_id
+          AND sp.tenant_id = $1
+        LEFT JOIN flexauth_role_permissions rp
+          ON rp.role_id = sd.role_id
+          AND rp.resource_action_id = ral.resource_action_id
+      )
+      SELECT * FROM effective_permissions
+      ORDER BY subject_id, resource_key, action_key
+    `;
+
+    // Execute and transform to matrix format
+    const rows = await this.db.execute(query, [tenantId]);
+    return this.transformToMatrix(rows);
+  }
+
+  // Cache key generation
+  private getCacheKey(
+    subject: Subject,
+    action: string,
+    resource: string,
+    context?: Record<string, any>
+  ): string {
+    const contextHash = context ? this.hashContext(context) : 'no-context';
+    return `flexauth:${subject.type}:${subject.id}:${resource}:${action}:${contextHash}`;
+  }
+
+  private hashContext(context: Record<string, any>): string {
+    // Simple hash for context
+    return Buffer.from(JSON.stringify(context)).toString('base64').slice(0, 16);
+  }
+
+  // ... Additional helper methods
+  private async isSuperAdmin(subject: Subject): Promise<boolean> {
+    const result = await this.db.query.subjectRoles.findFirst({
+      where: (sr, { and, eq }) => and(
+        eq(sr.subjectId, subject.id),
+        eq(sr.subjectType, subject.type),
+        eq(sr.isSuperAdmin, true),
+        eq(sr.isActive, true)
+      )
+    });
+    return !!result;
+  }
+
+  private async getResourceAction(resource: string, action: string) {
+    return this.db.query.resourceActions.findFirst({
+      where: (ra, { and, eq }) => and(
+        eq(ra.resource.key, resource),
+        eq(ra.action.key, action),
+        eq(ra.isActive, true)
+      ),
+      with: {
+        resource: true,
+        action: true
+      }
+    });
+  }
+
+  private async getSubjectPermission(subject: Subject, resourceActionId: string, tenantId: string) {
+    return this.db.query.subjectPermissions.findFirst({
+      where: (sp, { and, eq }) => and(
+        eq(sp.subjectId, subject.id),
+        eq(sp.subjectType, subject.type),
+        eq(sp.resourceActionId, resourceActionId),
+        eq(sp.tenantId, tenantId)
+      )
+    });
+  }
+
+  private async getSubjectRoles(subject: Subject, tenantId: string) {
+    return this.db.query.subjectRoles.findMany({
+      where: (sr, { and, eq }) => and(
+        eq(sr.subjectId, subject.id),
+        eq(sr.subjectType, subject.type),
+        eq(sr.tenantId, tenantId),
+        eq(sr.isActive, true)
+      ),
+      with: {
+        role: true
+      }
+    });
+  }
+
+  private async getRolePermission(roleId: string, resourceActionId: string) {
+    return this.db.query.rolePermissions.findFirst({
+      where: (rp, { and, eq }) => and(
+        eq(rp.roleId, roleId),
+        eq(rp.resourceActionId, resourceActionId)
+      )
+    });
+  }
+
+  private async logAudit(request: CheckRequest, result: PermissionCheck) {
+    await this.db.insert(auditLogs).values({
+      tenantId: request.context.tenantId,
+      subjectType: request.subject.type,
+      subjectId: request.subject.id,
+      action: request.action,
+      resource: request.resource,
+      resourceId: request.context.resourceId,
+      decision: result.allowed ? 'allow' : 'deny',
+      reason: result.reason,
+      context: request.context,
+      ipAddress: request.context.ipAddress,
+      userAgent: request.context.userAgent,
+    });
+  }
+
+  private transformToMatrix(rows: any[]): any[] {
+    // Transform flat rows to nested structure for UI
+    const subjectMap = new Map();
+
+    for (const row of rows) {
+      if (!subjectMap.has(row.subject_id)) {
+        subjectMap.set(row.subject_id, {
+          subjectId: row.subject_id,
+          subjectType: row.subject_type,
+          isSuperAdmin: row.is_super_admin,
+          roleKey: row.role_key,
+          roleDisplayName: row.role_display_name,
+          permissions: {}
+        });
+      }
+
+      const subject = subjectMap.get(row.subject_id);
+      if (!subject.permissions[row.resource_key]) {
+        subject.permissions[row.resource_key] = {};
+      }
+
+      subject.permissions[row.resource_key][row.action_key] = {
+        allowed: row.is_allowed,
+        source: row.permission_source
+      };
+    }
+
+    return Array.from(subjectMap.values());
+  }
+}
+6.3 Condition Evaluator
+
+TypeScript
+
+
+// @flexauth/core/src/ConditionEvaluator.ts
+
+export type ConditionHandler = (
+  context: Record<string, any>,
+  params?: Record<string, any>
+) => Promise<{ passed: boolean; reason?: string }> | { passed: boolean; reason?: string };
+
+export class ConditionEvaluator {
+  private handlers: Map<string, ConditionHandler> = new Map();
+
+  /**
+   * Register a condition handler
+   */
+  register(key: string, handler: ConditionHandler): void {
+    this.handlers.set(key, handler);
+  }
+
+  /**
+   * Evaluate a condition
+   */
+  async evaluate(
+    conditionKey: string,
+    context: Record<string, any>,
+    params?: Record<string, any>
+  ): Promise<{ passed: boolean; reason?: string }> {
+    const handler = this.handlers.get(conditionKey);
+
+    if (!handler) {
+      console.warn(`Condition handler not found: ${conditionKey}`);
+      return { passed: true }; // Default to pass if handler not found
+    }
+
+    try {
+      return await handler(context, params);
+    } catch (error) {
+      console.error(`Condition evaluation error: ${conditionKey}`, error);
+      return {
+        passed: false,
+        reason: `Condition evaluation failed: ${conditionKey}`
+      };
+    }
+  }
+
+  /**
+   * Get all registered condition keys
+   */
+  getRegisteredConditions(): string[] {
+    return Array.from(this.handlers.keys());
+  }
+}
+
+// ============================================
+// BUILT-IN CONDITIONS
+// ============================================
+
+export const builtInConditions = {
+  /**
+   * Requires resource to be approved before action
+   */
+  approval_required: async (context: Record<string, any>) => {
+    const { resourceId, approvalChecker } = context;
+
+    if (!resourceId || !approvalChecker) {
+      return { passed: false, reason: 'Approval check not configured' };
+    }
+
+    const isApproved = await approvalChecker(resourceId);
+
+    if (!isApproved) {
+      return {
+        passed: false,
+        reason: 'This action requires the resource to be approved first.'
+      };
+    }
+
+    return { passed: true };
+  },
+
+  /**
+   * Only allow action on own records
+   */
+  own_records: (context: Record<string, any>) => {
+    const { subjectId, resourceOwnerId } = context;
+
+    if (subjectId === resourceOwnerId) {
+      return { passed: true };
+    }
+
+    return {
+      passed: false,
+      reason: 'You can only perform this action on your own records.'
+    };
+  },
+
+  /**
+   * Same department check
+   */
+  same_department: (context: Record<string, any>) => {
+    const { subjectDepartmentId, resourceDepartmentId } = context;
+
+    if (subjectDepartmentId === resourceDepartmentId) {
+      return { passed: true };
+    }
+
+    return {
+      passed: false,
+      reason: 'You can only access records from your department.'
+    };
+  },
+
+  /**
+   * Time-based access
+   */
+  business_hours: (context: Record<string, any>, params?: { start: number; end: number }) => {
+    const hour = new Date().getHours();
+    const start = params?.start ?? 9;
+    const end = params?.end ?? 18;
+
+    if (hour >= start && hour < end) {
+      return { passed: true };
+    }
+
+    return {
+      passed: false,
+      reason: `This action is only available during business hours (${start}:00 - ${end}:00).`
+    };
+  },
+
+  /**
+   * IP whitelist
+   */
+  ip_whitelist: (context: Record<string, any>, params?: { allowedIps: string[] }) => {
+    const { ipAddress } = context;
+    const allowedIps = params?.allowedIps ?? [];
+
+    if (allowedIps.length === 0 || allowedIps.includes(ipAddress)) {
+      return { passed: true };
+    }
+
+    return {
+      passed: false,
+      reason: 'Access denied from your current location.'
+    };
+  },
+};
+6.4 Cache Adapters
+
+TypeScript
+
+
+// @flexauth/core/src/adapters/CacheAdapter.ts
+
+export interface CacheAdapter {
+  get<T>(key: string): Promise<T | null>;
+  set<T>(key: string, value: T, ttlSeconds?: number): Promise<void>;
+  delete(key: string): Promise<void>;
+  invalidatePattern(pattern: string): Promise<void>;
+  clear(): Promise<void>;
+}
+
+// @flexauth/core/src/adapters/RedisAdapter.ts
+
+import { Redis } from 'ioredis';
+import { CacheAdapter } from './CacheAdapter';
+
+export class RedisAdapter implements CacheAdapter {
+  private client: Redis;
+  private prefix: string;
+
+  constructor(redis: Redis, prefix = 'flexauth') {
+    this.client = redis;
+    this.prefix = prefix;
+  }
+
+  private getKey(key: string): string {
+    return `${this.prefix}:${key}`;
+  }
+
+  async get<T>(key: string): Promise<T | null> {
+    const data = await this.client.get(this.getKey(key));
+    if (!data) return null;
+
+    try {
+      return JSON.parse(data) as T;
+    } catch {
+      return null;
+    }
+  }
+
+  async set<T>(key: string, value: T, ttlSeconds = 300): Promise<void> {
+    await this.client.setex(
+      this.getKey(key),
+      ttlSeconds,
+      JSON.stringify(value)
+    );
+  }
+
+  async delete(key: string): Promise<void> {
+    await this.client.del(this.getKey(key));
+  }
+
+  async invalidatePattern(pattern: string): Promise<void> {
+    const keys = await this.client.keys(this.getKey(pattern));
+    if (keys.length > 0) {
+      await this.client.del(...keys);
+    }
+  }
+
+  async clear(): Promise<void> {
+    await this.invalidatePattern('*');
+  }
+}
+
+// @flexauth/core/src/adapters/MemoryAdapter.ts
+
+import { CacheAdapter } from './CacheAdapter';
+
+interface CacheEntry<T> {
+  value: T;
+  expiresAt: number;
+}
+
+export class MemoryAdapter implements CacheAdapter {
+  private cache: Map<string, CacheEntry<any>> = new Map();
+
+  async get<T>(key: string): Promise<T | null> {
+    const entry = this.cache.get(key);
+
+    if (!entry) return null;
+
+    if (Date.now() > entry.expiresAt) {
+      this.cache.delete(key);
+      return null;
+    }
+
+    return entry.value as T;
+  }
+
+  async set<T>(key: string, value: T, ttlSeconds = 300): Promise<void> {
+    this.cache.set(key, {
+      value,
+      expiresAt: Date.now() + (ttlSeconds * 1000)
+    });
+  }
+
+  async delete(key: string): Promise<void> {
+    this.cache.delete(key);
+  }
+
+  async invalidatePattern(pattern: string): Promise<void> {
+    const regex = new RegExp(pattern.replace(/\*/g, '.*'));
+
+    for (const key of this.cache.keys()) {
+      if (regex.test(key)) {
+        this.cache.delete(key);
+      }
+    }
+  }
+
+  async clear(): Promise<void> {
+    this.cache.clear();
+  }
+}
+6.5 Types
+
+TypeScript
+
+
+// @flexauth/core/src/types/index.ts
+
+// Subject (who is requesting access)
+export interface Subject {
+  id: string;
+  type: 'user' | 'service' | 'api_key';
+  attributes?: Record<string, any>;
+}
+
+// Resource definition (developer-defined)
+export interface ResourceDefinition {
+  key: string;
+  displayName: string;
+  description?: string;
+  icon?: string;
+  category?: string;
+  actions?: string[]; // Which actions apply to this resource
+}
+
+// Action definition (developer-defined)
+export interface ActionDefinition {
+  key: string;
+  displayName: string;
+  description?: string;
+  category?: 'crud' | 'workflow' | 'custom';
+}
+
+// Condition definition (developer-defined)
+export interface ConditionDefinition {
+  key: string;
+  displayName: string;
+  description?: string;
+  handler: ConditionHandler;
+  paramsSchema?: Record<string, any>;
+}
+
+// Check context (runtime data)
+export interface CheckContext {
+  tenantId?: string;
+  resourceId?: string;
+  [key: string]: any;
+}
+
+// Check request
+export interface CheckRequest {
+  subject: Subject;
+  action: string;
+  resource: string;
+  context: CheckContext;
+}
+
+// Permission check result
+export interface PermissionCheck {
+  allowed: boolean;
+  reason?: string;
+  resolvedBy?: 'super_admin' | 'subject_permission' | 'role_permission' | 'inherited_permission' | 'condition_failed' | 'default_deny' | 'invalid_action';
+  role?: string;
+  condition?: string;
+}
+
+// Configuration
+export interface FlexAuthConfig {
+  db: any; // Drizzle instance
+  cache: CacheAdapter;
+
+  // Optional settings
+  defaultDeny?: boolean; // Default: true
+  auditEnabled?: boolean; // Default: true
+  cacheEnabled?: boolean; // Default: true
+  cacheTTL?: number; // Default: 300 seconds
+}
+
+// Admin types
+export interface RoleInput {
+  key: string;
+  displayName: string;
+  description?: string;
+  parentRoleId?: string;
+}
+
+export interface PermissionConfig {
+  isAllowed: boolean;
+  conditions?: Array<{
+    conditionKey: string;
+    params?: Record<string, any>;
+  }>;
+}
+
+export interface SubjectPermissionConfig extends PermissionConfig {
+  grantedBy?: string;
+  reason?: string;
+  expiresAt?: Date;
+}
+
+7. Caching Strategy
+7.1 Cache Architecture
+
+text
+
+
+┌─────────────────────────────────────────────────────────────────────────────┐
+│                         CACHING ARCHITECTURE                                │
+├─────────────────────────────────────────────────────────────────────────────┤
+│                                                                             │
+│   CACHE KEY STRUCTURE                                                       │
+│   ┌─────────────────────────────────────────────────────────────────────┐  │
+│   │                                                                     │  │
+│   │   flexauth:{subject_type}:{subject_id}:{resource}:{action}:{hash}  │  │
+│   │                                                                     │  │
+│   │   Examples:                                                         │  │
+│   │   • flexauth:user:123:case:edit:abc123                             │  │
+│   │   • flexauth:user:456:document:download:def456                     │  │
+│   │   • flexauth:user:123:all-perms:tenant:789                         │  │
+│   │                                                                     │  │
+│   └─────────────────────────────────────────────────────────────────────┘  │
+│                                                                             │
+│   CACHE INVALIDATION PATTERNS                                              │
+│   ┌─────────────────────────────────────────────────────────────────────┐  │
+│   │                                                                     │  │
+│   │   When Subject Permission Changes:                                 │  │
+│   │   → Invalidate: flexauth:user:{subject_id}:*                       │  │
+│   │                                                                     │  │
+│   │   When Role Permission Changes:                                    │  │
+│   │   → Find all subjects with role                                    │  │
+│   │   → Invalidate: flexauth:user:{each_subject_id}:*                  │  │
+│   │                                                                     │  │
+│   │   When Role Assignment Changes:                                    │  │
+│   │   → Invalidate: flexauth:user:{subject_id}:*                       │  │
+│   │                                                                     │  │
+│   │   When Resource/Action Changes:                                    │  │
+│   │   → Invalidate: flexauth:*:{resource}:{action}:*                   │  │
+│   │                                                                     │  │
+│   └─────────────────────────────────────────────────────────────────────┘  │
+│                                                                             │
+│   CACHE TTL STRATEGY                                                       │
+│   ┌─────────────────────────────────────────────────────────────────────┐  │
+│   │                                                                     │  │
+│   │   Individual Permission Check:  5 minutes (300s)                   │  │
+│   │   All Permissions (bulk):       1 minute (60s)                     │  │
+│   │   Permission Matrix:            30 seconds                          │  │
+│   │                                                                     │  │
+│   │   Rationale:                                                        │  │
+│   │   • Short TTL ensures fresh data                                   │  │
+│   │   • Long enough to handle request bursts                           │  │
+│   │   • Invalidation handles immediate updates                         │  │
+│   │                                                                     │  │
+│   └─────────────────────────────────────────────────────────────────────┘  │
+│                                                                             │
+└─────────────────────────────────────────────────────────────────────────────┘
+7.2 Cache Performance Metrics
+
+TypeScript
+
+
+// @flexauth/core/src/CacheMetrics.ts
+
+export interface CacheMetrics {
+  hits: number;
+  misses: number;
+  hitRate: number;
+  avgLatencyMs: number;
+}
+
+export class CacheMetricsCollector {
+  private hits = 0;
+  private misses = 0;
+  private totalLatency = 0;
+  private checkCount = 0;
+
+  recordHit(latencyMs: number): void {
+    this.hits++;
+    this.totalLatency += latencyMs;
+    this.checkCount++;
+  }
+
+  recordMiss(latencyMs: number): void {
+    this.misses++;
+    this.totalLatency += latencyMs;
+    this.checkCount++;
+  }
+
+  getMetrics(): CacheMetrics {
+    const total = this.hits + this.misses;
+    return {
+      hits: this.hits,
+      misses: this.misses,
+      hitRate: total > 0 ? (this.hits / total) * 100 : 0,
+      avgLatencyMs: this.checkCount > 0 ? this.totalLatency / this.checkCount : 0
+    };
+  }
+
+  reset(): void {
+    this.hits = 0;
+    this.misses = 0;
+    this.totalLatency = 0;
+    this.checkCount = 0;
+  }
+}
+
+8. Backend Integration
+8.1 Express Middleware
+
+TypeScript
+
+
+// @flexauth/express/src/middleware.ts
+
+import { Request, Response, NextFunction } from 'express';
+import { FlexAuth } from '@flexauth/core';
+
+// Extend Express Request type
+declare global {
+  namespace Express {
+    interface Request {
+      flexAuth: {
+        subject: { id: string; type: string };
+        tenantId: string;
+        can: (action: string, resource: string, context?: Record<string, any>) => Promise<boolean>;
+      };
+    }
+  }
+}
+
+export interface FlexAuthMiddlewareOptions {
+  flexAuth: FlexAuth;
+  getSubject: (req: Request) => { id: string; type?: string } | null;
+  getTenantId: (req: Request) => string | null;
+  onUnauthorized?: (req: Request, res: Response, reason: string) => void;
+  onForbidden?: (req: Request, res: Response, reason: string) => void;
+}
+
+/**
+ * Main FlexAuth middleware - attaches permission helpers to request
+ */
+export function flexAuthMiddleware(options: FlexAuthMiddlewareOptions) {
+  const { flexAuth, getSubject, getTenantId, onUnauthorized, onForbidden } = options;
+
+  return async (req: Request, res: Response, next: NextFunction) => {
+    const subject = getSubject(req);
+    const tenantId = getTenantId(req);
+
+    if (!subject) {
+      if (onUnauthorized) {
+        return onUnauthorized(req, res, 'No authenticated user');
+      }
+      return res.status(401).json({
+        error: 'Unauthorized',
+        message: 'Authentication required'
+      });
+    }
+
+    // Attach FlexAuth helpers to request
+    req.flexAuth = {
+      subject: { id: subject.id, type: subject.type || 'user' },
+      tenantId: tenantId || '',
+      can: async (action: string, resource: string, context?: Record<string, any>) => {
+        return flexAuth.can(
+          { id: subject.id, type: subject.type || 'user' },
+          action,
+          resource,
+          { tenantId, ...context }
+        );
+      }
+    };
+
+    next();
+  };
+}
+
+/**
+ * Permission guard middleware
+ */
+export function requirePermission(
+  action: string,
+  resource: string,
+  options?: {
+    getResourceId?: (req: Request) => string;
+    getContext?: (req: Request) => Record<string, any>;
+  }
+) {
+  return async (req: Request, res: Response, next: NextFunction) => {
+    if (!req.flexAuth) {
+      return res.status(500).json({
+        error: 'FlexAuth middleware not initialized'
+      });
+    }
+
+    const context: Record<string, any> = {
+      ipAddress: req.ip,
+      userAgent: req.get('user-agent'),
+    };
+
+    if (options?.getResourceId) {
+      context.resourceId = options.getResourceId(req);
+    }
+
+    if (options?.getContext) {
+      Object.assign(context, options.getContext(req));
+    }
+
+    const allowed = await req.flexAuth.can(action, resource, context);
+
+    if (!allowed) {
+      return res.status(403).json({
+        error: 'Forbidden',
+        message: "You don't have permission to perform this action. Please contact your Admin."
+      });
+    }
+
+    next();
+  };
+}
+
+/**
+ * Require super admin middleware
+ */
+export function requireSuperAdmin(flexAuth: FlexAuth) {
+  return async (req: Request, res: Response, next: NextFunction) => {
+    if (!req.flexAuth) {
+      return res.status(500).json({
+        error: 'FlexAuth middleware not initialized'
+      });
+    }
+
+    const isSuperAdmin = await flexAuth['engine'].isSuperAdmin({
+      id: req.flexAuth.subject.id,
+      type: req.flexAuth.subject.type
+    });
+
+    if (!isSuperAdmin) {
+      return res.status(403).json({
+        error: 'Forbidden',
+        message: 'Super admin access required'
+      });
+    }
+
+    next();
+  };
+}
+8.2 Express Usage Example
+
+TypeScript
+
+
+// your-app/src/app.ts
+
+import express from 'express';
+import { FlexAuth, RedisAdapter } from '@flexauth/core';
+import { flexAuthMiddleware, requirePermission, requireSuperAdmin } from '@flexauth/express';
+import { db } from './db';
+import { redis } from './redis';
+
+const app = express();
+
+// Initialize FlexAuth
+const flexAuth = new FlexAuth({
+  db,
+  cache: new RedisAdapter(redis),
+});
+
+// Define resources and actions (developer configuration)
+flexAuth
+  .defineResources([
+    { key: 'case', displayName: 'Case', icon: 'folder', category: 'Medical' },
+    { key: 'document', displayName: 'Document', icon: 'file', category: 'Medical' },
+    { key: 'discharge_summary', displayName: 'Discharge Summary', icon: 'file-text', category: 'Medical' },
+    { key: 'user', displayName: 'User', icon: 'user', category: 'Admin' },
+  ])
+  .defineActions([
+    { key: 'create', displayName: 'Create', category: 'crud' },
+    { key: 'read', displayName: 'Read', category: 'crud' },
+    { key: 'update', displayName: 'Update', category: 'crud' },
+    { key: 'delete', displayName: 'Delete', category: 'crud' },
+    { key: 'upload', displayName: 'Upload', category: 'workflow' },
+    { key: 'approve', displayName: 'Approve', category: 'workflow' },
+    { key: 'share', displayName: 'Share', category: 'workflow' },
+    { key: 'download', displayName: 'Download', category: 'workflow' },
+  ])
+  .defineCondition({
+    key: 'approval_required',
+    displayName: 'Requires Approval',
+    description: 'Action can only be performed after resource is approved',
+    handler: async (context) => {
+      const { resourceId } = context;
+      if (!resourceId) return { passed: true };
+
+      // Your approval check logic
+      const isApproved = await checkApprovalStatus(resourceId);
+      return {
+        passed: isApproved,
+        reason: isApproved ? undefined : 'Resource must be approved first'
+      };
+    }
+  })
+  .mapResourceActions('case', ['create', 'read', 'update', 'delete', 'approve'])
+  .mapResourceActions('document', ['upload', 'read', 'download', 'delete'])
+  .mapResourceActions('discharge_summary', ['read', 'update', 'approve', 'share', 'download']);
+
+// Sync to database on startup
+flexAuth.sync().then(() => console.log('FlexAuth synced'));
+
+// Apply middleware
+app.use(flexAuthMiddleware({
+  flexAuth,
+  getSubject: (req) => req.user ? { id: req.user.id, type: 'user' } : null,
+  getTenantId: (req) => req.user?.hospitalId,
+}));
+
+// ==========================================
+// PROTECTED ROUTES
+// ==========================================
+
+// Simple permission check
+app.post('/cases/:caseId/documents',
+  requirePermission('upload', 'document', {
+    getResourceId: (req) => req.params.caseId
+  }),
+  async (req, res) => {
+    // Upload logic...
+    res.json({ success: true });
+  }
+);
+
+// With approval condition
+app.post('/cases/:caseId/share',
+  requirePermission('share', 'discharge_summary', {
+    getResourceId: (req) => req.params.caseId,
+    getContext: (req) => ({
+      // Will be passed to condition handler
+      approvalChecker: async (caseId) => {
+        // Check if case is approved
+        return await checkCaseApproval(caseId);
+      }
+    })
+  }),
+  async (req, res) => {
+    // Share logic...
+    res.json({ success: true });
+  }
+);
+
+// Inline permission check
+app.get('/cases/:caseId', async (req, res) => {
+  const canRead = await req.flexAuth.can('read', 'case', {
+    resourceId: req.params.caseId
+  });
+
+  if (!canRead) {
+    return res.status(403).json({ error: 'Access denied' });
+  }
+
+  // Return case data...
+  const caseData = await getCaseById(req.params.caseId);
+
+  // Include permission hints for UI
+  const permissions = await flexAuth.checkBulk(
+    req.flexAuth.subject,
+    [
+      { action: 'update', resource: 'case' },
+      { action: 'delete', resource: 'case' },
+      { action: 'approve', resource: 'case' },
+    ]
+  );
+
+  res.json({
+    data: caseData,
+    permissions
+  });
+});
+
+// ==========================================
+// ADMIN ROUTES
+// ==========================================
+
+app.get('/admin/permissions/matrix',
+  requireSuperAdmin(flexAuth),
+  async (req, res) => {
+    const matrix = await flexAuth.admin.getPermissionMatrix(req.flexAuth.tenantId);
+    res.json(matrix);
+  }
+);
+
+app.post('/admin/permissions/role',
+  requireSuperAdmin(flexAuth),
+  async (req, res) => {
+    const { roleId, resource, action, isAllowed, conditions } = req.body;
+    await flexAuth.admin.setRolePermission(roleId, resource, action, { isAllowed, conditions });
+    res.json({ success: true });
+  }
+);
+
+app.post('/admin/permissions/user',
+  requireSuperAdmin(flexAuth),
+  async (req, res) => {
+    const { userId, resource, action, isAllowed, conditions, reason } = req.body;
+    await flexAuth.admin.setSubjectPermission(
+      userId,
+      req.flexAuth.tenantId,
+      resource,
+      action,
+      { isAllowed, conditions, grantedBy: req.flexAuth.subject.id, reason }
+    );
+
+    // Invalidate cache
+    await flexAuth.invalidateSubject(userId);
+
+    res.json({ success: true });
+  }
+);
+
+export { app, flexAuth };
+
+9. Frontend Integration
+9.1 React Provider & Hooks
+
+TypeScript
+
+
+// @flexauth/react/src/FlexAuthProvider.tsx
+
+import React, { createContext, useContext, useState, useEffect, useCallback, useMemo } from 'react';
+
+interface Permissions {
+  [resource: string]: {
+    [action: string]: boolean;
+  };
+}
+
+interface FlexAuthContextValue {
+  permissions: Permissions;
+  loading: boolean;
+  error: Error | null;
+  can: (action: string, resource: string) => boolean;
+  canAll: (checks: Array<{ action: string; resource: string }>) => boolean;
+  canAny: (checks: Array<{ action: string; resource: string }>) => boolean;
+  refresh: () => Promise<void>;
+  isSuperAdmin: boolean;
+}
+
+const FlexAuthContext = createContext<FlexAuthContextValue | null>(null);
+
+interface FlexAuthProviderProps {
+  children: React.ReactNode;
+
+  // API endpoint to fetch permissions
+  permissionsEndpoint?: string;
+
+  // Custom fetcher (if using something other than fetch)
+  fetcher?: () => Promise<Permissions>;
+
+  // Callback when permission is denied
+  onPermissionDenied?: (action: string, resource: string) => void;
+
+  // Auto refresh interval (ms)
+  refreshInterval?: number;
+}
+
+export function FlexAuthProvider({
+  children,
+  permissionsEndpoint = '/api/permissions/me',
+  fetcher,
+  onPermissionDenied,
+  refreshInterval,
+}: FlexAuthProviderProps) {
+  const [permissions, setPermissions] = useState<Permissions>({});
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<Error | null>(null);
+  const [isSuperAdmin, setIsSuperAdmin] = useState(false);
+
+  const fetchPermissions = useCallback(async () => {
+    try {
+      setLoading(true);
+      setError(null);
+
+      let data: any;
+
+      if (fetcher) {
+        data = await fetcher();
+      } else {
+        const response = await fetch(permissionsEndpoint);
+        if (!response.ok) throw new Error('Failed to fetch permissions');
+        data = await response.json();
+      }
+
+      setPermissions(data.permissions || data);
+      setIsSuperAdmin(data.isSuperAdmin || false);
+    } catch (err) {
+      setError(err instanceof Error ? err : new Error('Unknown error'));
+    } finally {
+      setLoading(false);
+    }
+  }, [permissionsEndpoint, fetcher]);
+
+  useEffect(() => {
+    fetchPermissions();
+  }, [fetchPermissions]);
+
+  // Auto refresh
+  useEffect(() => {
+    if (!refreshInterval) return;
+
+    const interval = setInterval(fetchPermissions, refreshInterval);
+    return () => clearInterval(interval);
+  }, [refreshInterval, fetchPermissions]);
+
+  const can = useCallback((action: string, resource: string): boolean => {
+    if (isSuperAdmin) return true;
+
+    const allowed = permissions[resource]?.[action] ?? false;
+
+    if (!allowed && onPermissionDenied) {
+      onPermissionDenied(action, resource);
+    }
+
+    return allowed;
+  }, [permissions, isSuperAdmin, onPermissionDenied]);
+
+  const canAll = useCallback((checks: Array<{ action: string; resource: string }>): boolean => {
+    return checks.every(({ action, resource }) => can(action, resource));
+  }, [can]);
+
+  const canAny = useCallback((checks: Array<{ action: string; resource: string }>): boolean => {
+    return checks.some(({ action, resource }) => can(action, resource));
+  }, [can]);
+
+  const value = useMemo(() => ({
+    permissions,
+    loading,
+    error,
+    can,
+    canAll,
+    canAny,
+    refresh: fetchPermissions,
+    isSuperAdmin,
+  }), [permissions, loading, error, can, canAll, canAny, fetchPermissions, isSuperAdmin]);
+
+  return (
+    <FlexAuthContext.Provider value={value}>
+      {children}
+    </FlexAuthContext.Provider>
+  );
+}
+
+// ==========================================
+// HOOKS
+// ==========================================
+
+export function useFlexAuth(): FlexAuthContextValue {
+  const context = useContext(FlexAuthContext);
+  if (!context) {
+    throw new Error('useFlexAuth must be used within FlexAuthProvider');
+  }
+  return context;
+}
+
+export function usePermissions() {
+  const { permissions, loading, error, refresh } = useFlexAuth();
+  return { permissions, loading, error, refresh };
+}
+
+export function useCan(action: string, resource: string): boolean {
+  const { can, loading } = useFlexAuth();
+
+  if (loading) return false;
+  return can(action, resource);
+}
+
+export function useCanAll(checks: Array<{ action: string; resource: string }>): boolean {
+  const { canAll, loading } = useFlexAuth();
+
+  if (loading) return false;
+  return canAll(checks);
+}
+
+export function useCanAny(checks: Array<{ action: string; resource: string }>): boolean {
+  const { canAny, loading } = useFlexAuth();
+
+  if (loading) return false;
+  return canAny(checks);
+}
+
+export function useIsSuperAdmin(): boolean {
+  const { isSuperAdmin } = useFlexAuth();
+  return isSuperAdmin;
+}
+9.2 React Components
+
+TypeScript
+
+
+// @flexauth/react/src/components/Can.tsx
+
+import React from 'react';
+import { useCan, useCanAll, useCanAny, useFlexAuth } from '../FlexAuthProvider';
+
+interface CanProps {
+  action: string;
+  resource: string;
+  children: React.ReactNode;
+  fallback?: React.ReactNode;
+
+  // Render props alternative
+  render?: (can: boolean) => React.ReactNode;
+}
+
+/**
+ * Conditionally render based on permission
+ *
+ * @example
+ * <Can action="edit" resource="case">
+ *   <EditButton />
+ * </Can>
+ *
+ * <Can action="delete" resource="case" fallback={<DisabledButton />}>
+ *   <DeleteButton />
+ * </Can>
+ */
+export function Can({ action, resource, children, fallback = null, render }: CanProps) {
+  const allowed = useCan(action, resource);
+
+  if (render) {
+    return <>{render(allowed)}</>;
+  }
+
+  return <>{allowed ? children : fallback}</>;
+}
+
+interface CanAllProps {
+  checks: Array<{ action: string; resource: string }>;
+  children: React.ReactNode;
+  fallback?: React.ReactNode;
+}
+
+/**
+ * Render only if ALL permissions are granted
+ */
+export function CanAll({ checks, children, fallback = null }: CanAllProps) {
+  const allowed = useCanAll(checks);
+  return <>{allowed ? children :
+
+
+This continuation completes the Technical PRD, picking up exactly where the previous section left off in the React Components implementation.
+9.2 React Components (Continued)
+CanAll & CanAny Components
+TypeScript
+TypeScript
+
+
+
+// @flexauth/react/src/components/Can.tsx (continued)
+
+/**
+ * Render only if ALL permissions are granted
+ */
+export function CanAll({ checks, children, fallback = null }: CanAllProps) {
+  const allowed = useCanAll(checks);
+  return <>{allowed ? children : fallback}</>;
+}
+
+interface CanAnyProps {
+  checks: Array<{ action: string; resource: string }>;
+  children: React.ReactNode;
+  fallback?: React.ReactNode;
+}
+
+/**
+ * Render if AT LEAST ONE permission is granted
+ */
+export function CanAny({ checks, children, fallback = null }: CanAnyProps) {
+  const allowed = useCanAny(checks);
+  return <>{allowed ? children : fallback}</>;
+}
+ProtectedRoute Component (React Router)
+TypeScript
+TypeScript
+
+
+
+// @flexauth/react/src/components/ProtectedRoute.tsx
+import React from 'react';
+import { Navigate, useLocation } from 'react-router-dom';
+import { useCan, useFlexAuth } from '../FlexAuthProvider';
+
+interface ProtectedRouteProps {
+  action: string;
+  resource: string;
+  children: React.ReactNode;
+  redirectTo?: string;
+}
+
+export function ProtectedRoute({
+  action,
+  resource,
+  children,
+  redirectTo = '/unauthorized'
+}: ProtectedRouteProps) {
+  const { loading } = useFlexAuth();
+  const allowed = useCan(action, resource);
+  const location = useLocation();
+
+  if (loading) {
+    return <div>Loading permissions...</div>; // Or your custom spinner
+  }
+
+  if (!allowed) {
+    return <Navigate to={redirectTo} state={{ from: location }} replace />;
+  }
+
+  return <>{children}</>;
+}
+ProtectedButton (UI Component)
+TypeScript
+TypeScript
+
+
+
+// @flexauth/react/src/components/ProtectedButton.tsx
+import React from 'react';
+import { useCan } from '../FlexAuthProvider';
+
+interface ProtectedButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
+  action: string;
+  resource: string;
+  hideIfDenied?: boolean; // If true, returns null. If false, renders disabled.
+  tooltipIfDenied?: string;
+}
+
+export function ProtectedButton({
+  action,
+  resource,
+  hideIfDenied = false,
+  tooltipIfDenied = "You do not have permission",
+  disabled,
+  title,
+  ...props
+}: ProtectedButtonProps) {
+  const allowed = useCan(action, resource);
+
+  if (!allowed && hideIfDenied) {
+    return null;
+  }
+
+  return (
+    <button
+      {...props}
+      disabled={disabled || !allowed}
+      title={!allowed ? tooltipIfDenied : title}
+      style={{
+        opacity: !allowed ? 0.5 : 1,
+        cursor: !allowed ? 'not-allowed' : 'pointer',
+        ...props.style
+      }}
+    />
+  );
+}
+
+10. Admin SDK & UI
+The Admin SDK allows developers to build a "Permit.io-like" dashboard within their own application for Super Admins.
+10.1 Permission Matrix Logic
+This is the core UI component for managing Role-Based Access.
+Plaintext
+
+
+
+┌─────────────────────────────────────────────────────────────────────────────┐
+│                           PERMISSION MATRIX UI                              │
+├─────────────────────────────────────────────────────────────────────────────┤
+│   Role: DOCTOR                                                              │
+│                                                                             │
+│   RESOURCE         │ CREATE │ READ │ UPDATE │ DELETE │ APPROVE │ SHARE    │
+│   ─────────────────┼────────┼──────┼────────┼────────┼─────────┼──────────│
+│   Case             │   ✅   │  ✅  │   ✅   │   ❌   │    ✅   │   ⚠️* │
+│   Document         │   ✅   │  ✅  │   ❌   │   ❌   │    ❌   │   ❌     │
+│   Discharge Sum.   │   ❌   │  ✅  │   ✅   │   ❌   │    ❌   │   ❌     │
+│                                                                             │
+│   * ⚠️ = Conditional (Requires Approval)                                    │
+└─────────────────────────────────────────────────────────────────────────────┘
+10.2 Admin Implementation Example
+TypeScript
+TypeScript
+
+
+
+// @flexauth/admin/src/components/PermissionMatrix.tsx
+import React, { useState, useEffect } from 'react';
+import { FlexAuth } from '@flexauth/core'; // Assumed initialized instance
+
+interface PermissionMatrixProps {
+  tenantId: string;
+  roleId: string;
+  resources: any[]; // From flexAuth.admin.getResources()
+  actions: any[];   // From flexAuth.admin.getActions()
+  currentPermissions: any[]; // From backend
+  onUpdate: (resource: string, action: string, allowed: boolean) => Promise<void>;
+}
+
+export function PermissionMatrix({
+  resources,
+  actions,
+  currentPermissions,
+  onUpdate
+}: PermissionMatrixProps) {
+
+  const isAllowed = (resKey: string, actKey: string) => {
+    return currentPermissions.find(p =>
+      p.resource === resKey && p.action === actKey
+    )?.isAllowed ?? false;
+  };
+
+  return (
+    <div className="overflow-x-auto">
+      <table className="min-w-full border-collapse border border-gray-200">
+        <thead>
+          <tr>
+            <th className="border p-2">Resource</th>
+            {actions.map(act => (
+              <th key={act.key} className="border p-2">{act.displayName}</th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {resources.map(res => (
+            <tr key={res.key}>
+              <td className="border p-2 font-medium">{res.displayName}</td>
+              {actions.map(act => {
+                // Check if this action is applicable to this resource
+                const isApplicable = res.actions.includes(act.key);
+
+                if (!isApplicable) {
+                  return <td key={act.key} className="border p-2 bg-gray-100"></td>;
+                }
+
+                const checked = isAllowed(res.key, act.key);
+
+                return (
+                  <td key={act.key} className="border p-2 text-center">
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      onChange={(e) => onUpdate(res.key, act.key, e.target.checked)}
+                      className="h-4 w-4 text-blue-600 rounded"
+                    />
+                  </td>
+                );
+              })}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+11. Usage Examples
+11.1 Full Hospital Workflow
+1. Database Seeding (The Developer's Job)
+This runs once during deployment to define the schema of protection.
+TypeScript
+TypeScript
+
+
+
+// scripts/seed-auth.ts
+import { flexAuth } from '../src/auth';
+
+async function seed() {
+  console.log('Seeding FlexAuth definitions...');
+
+  // 1. Define Resources
+  await flexAuth.defineResources([
+    { key: 'patient', displayName: 'Patient Record', actions: ['view', 'edit', 'delete'] },
+    { key: 'prescription', displayName: 'Prescription', actions: ['create', 'sign', 'view'] },
+  ]).sync();
+
+  // 2. Define Actions
+  await flexAuth.defineActions([
+    { key: 'view', displayName: 'View' },
+    { key: 'edit', displayName: 'Edit' },
+    { key: 'sign', displayName: 'Sign (MD)' },
+  ]).sync();
+
+  console.log('Done!');
+}
+
+seed();
+2. Admin Configuration (The Super Admin's Job)
+This happens via the UI at runtime.
+	•	Step 1: Create Role "Doctor" for Tenant "Hospital A".
+	•	Step 2: Assign Permissions:
+	◦	patient:view -> ALLOW
+	◦	patient:edit -> ALLOW
+	◦	prescription:sign -> ALLOW
+	•	Step 3: Create Role "Nurse".
+	◦	patient:view -> ALLOW
+	◦	patient:edit -> ALLOW
+	◦	prescription:sign -> DENY
+3. Runtime Logic (The Application)
+TypeScript
+TypeScript
+
+
+
+// src/controllers/prescription.controller.ts
+import { Request, Response } from 'express';
+
+export const signPrescription = async (req: Request, res: Response) => {
+  const { prescriptionId } = req.params;
+
+  // 1. Check Permission
+  // Logic: Can currentUser perform 'sign' on 'prescription'?
+  const allowed = await req.flexAuth.can('sign', 'prescription', {
+    resourceId: prescriptionId
+  });
+
+  if (!allowed) {
+    // 2. Handle Rejection (Audit log is automatically created by FlexAuth)
+    return res.status(403).json({ error: 'Only Doctors can sign prescriptions' });
+  }
+
+  // 3. Perform Business Logic
+  await db.update(prescription).set({ status: 'SIGNED' });
+
+  res.json({ success: true });
+};
+
+12. Migration & Setup
+12.1 Installation
+Bash
+
+
+
+# 1. Install Core
+npm install @flexauth/core @flexauth/express @flexauth/react
+
+# 2. Install Drizzle ORM (if not present)
+npm install drizzle-orm postgres
+npm install -D drizzle-kit
+
+# 3. Install Redis (optional, but recommended)
+npm install ioredis
+12.2 Configuration
+.env
+Code snippet
+
+
+
+DATABASE_URL=postgres://user:pass@localhost:5432/db
+REDIS_URL=redis://localhost:6379
+FLEXAUTH_SECRET=your-secret-key
+drizzle.config.ts
+TypeScript
+
+
+
+import type { Config } from "drizzle-kit";
+
+export default {
+  schema: "./node_modules/@flexauth/drizzle/schema.ts", // Import FlexAuth schema
+  out: "./drizzle",
+  driver: 'pg',
+  dbCredentials: {
+    connectionString: process.env.DATABASE_URL!,
+  },
+} satisfies Config;
+12.3 Migration Strategy
+	1	Generate SQL: Run drizzle-kit generate:pg to create the FlexAuth tables in your database.
+	2	Push: Run drizzle-kit push:pg to apply changes.
+	3	Wrap: Initialize the FlexAuth class in your app startup.
+12.4 Next Steps for User
+To implement this PRD, your immediate next steps are:
+	1	Initialize the Monorepo: Set up a Turborepo or Nx workspace with the package structure defined in Section 5.
+	2	Core Implementation: Copy the Schema (Section 4) and PermissionEngine (Section 6.2) to establish the data layer.
+	3	Test the "Can" Loop: Write a unit test that defines a resource, seeds a role, checks a permission, and verifies the result.
+Would you like me to generate the drizzle-kit migration SQL file or the Unit Test suite for the Permission Engine first?
+
+
+I have some questions about this method. Does it need a separate database, or can the same database be used? Just to tell me what the current method is doing and if it's the same database, it will be about my existing schema. ?
+
+This is a crucial question. The short answer is: It uses your SAME database.
+The "current method" described in the PRD is designed to be a schema extension, not a separate silo.
+1. How it works physically
+FlexAuth adds a specific set of tables to your existing PostgreSQL (or MySQL) database. It does not spin up a new database server.
+	•	Your Tables: users, posts, hospitals
+	•	FlexAuth Tables: flexauth_roles, flexauth_permissions, flexauth_audit_logs
+These live side-by-side in the same database instance.
+2. How it connects to your data (The "Link")
+Because they are in the same database, you can perform SQL joins between your data and the auth data.
+The link happens via the Subject ID (usually your User ID) and Tenant ID (usually your Organization/Hospital ID).
+Visualizing the Link:
+Your Table: users
+<--- Link --->
+FlexAuth Table: flexauth_subject_roles
+id: user_123
+matches
+subject_id: user_123
+email: alice@hospital.com
+
+role_id: role_456 (e.g., Doctor)
+name: "Alice"
+
+tenant_id: hospital_A
+3. Why this approach is better (The "Foreign Key" Advantage)
+If FlexAuth were a separate database (like using an external service such as Auth0 or Permit.io), you couldn't do database joins. You would have to fetch permissions via API, then fetch your data, and merge them in code.
+With the FlexAuth approach (Same Database):
+You can write efficient queries or let Drizzle handle the relations automatically.
+Example: "Get all doctors in Hospital A"
+You don't need to ask an external API "Who is a doctor?" and then query your DB "Get these users." You just run:
+SQL
+
+
+
+SELECT u.* FROM users u
+JOIN flexauth_subject_roles sr ON u.id = sr.subject_id
+JOIN flexauth_roles r ON sr.role_id = r.id
+WHERE r.key = 'doctor'
+  AND sr.tenant_id = 'hospital_A';
+Summary of Impact on Your Existing Schema
+	1	No Changes Required to Your Tables: You do not need to alter your users table. FlexAuth tables just "point" to your user IDs as strings.
+	2	Namespacing: All FlexAuth tables start with flexauth_ so they won't conflict with your existing table names (e.g., it won't clash if you already have a table named roles).
+	3	Migrations: You will run a migration that simply adds these new tables to your DB.
+Would you like to see the exact SQL or Drizzle schema code for how the flexauth_subject_roles table references your users table?
+
+
+And this will have a relationship with my database or not? How this will look like? Just to tell me what the current code is doing. 
+
+Based on the code provided in the PRD, the relationship is currently a "Soft Link" (Logical Relationship), not a hard database constraint.
+Here is exactly what the code is doing and what that means for your database.
+1. The Current Code (Soft Link)
+In the schema I provided earlier (@flexauth/drizzle/schema.ts), look at the subjectRoles table definition:
+TypeScript
+
+
+
+// Current Code in PRD
+export const subjectRoles = pgTable('flexauth_subject_roles', {
+  // ...
+  // 👇 This is just a string column. It stores the ID, but doesn't "know" about your users table.
+  subjectId: varchar('subject_id', { length: 255 }).notNull(),
+
+  // 👇 This helps if you have 'users', 'services', or 'api_keys' all getting roles
+  subjectType: varchar('subject_type', { length: 50 }).default('user'),
+  // ...
+});
+What this means:
+	•	No Hard Constraint: The database will not stop you from assigning a role to a subject_id that doesn't exist in your users table.
+	•	Why I did this: Because FlexAuth is a library. I don't know if your table is named users, accounts, profiles, or employees. I cannot write references(() => users.id) because I don't know if users exists.
+2. How it looks in your Database
+Even though it is a "Soft Link," you can still treat them as related in your queries.
+Your Existing Table:
+| id (PK) | email | name |
+| :--- | :--- | :--- |
+| "user_123" | alice@hosp.com | Alice |
+FlexAuth Table:
+| id | subject_id | role_id |
+| :--- | :--- | :--- |
+| uuid | "user_123" | "role_admin" |
+3. Can you make it a strict relationship? (Yes!)
+If you want the database to enforce this relationship (e.g., delete the role assignment if the user is deleted), you can modify the schema when you copy it into your project.
+Since you own the code, you can import your user table and link it:
+TypeScript
+
+
+
+// In your modified version of schema.ts
+import { users } from '../your-existing-schema/users'; // 👈 Import your table
+
+export const subjectRoles = pgTable('flexauth_subject_roles', {
+  // ...
+  // 👇 Now it is a HARD relationship
+  subjectId: varchar('subject_id', { length: 255 })
+    .notNull()
+    .references(() => users.id, { onDelete: 'cascade' }),
+  // ...
+});
+Summary
+	•	Current PRD Method: Stores your User ID as a string. It relates to your data logically, but the database doesn't enforce it automatically.
+	•	Is it the same database? Yes.
+	•	Can you join them? Yes (JOIN users ON users.id = subject_roles.subject_id).
+	•	Recommendation: If you are building a Monolith (Backend + DB together), I recommend changing the code to Strict Relationship (Option 3 above) for better data integrity.
+Would you like me to update the Schema code to assume a standard users table so we can enforce strict relationships?
+
+
+Okay, so I don't want a strict relationship because if anything I want to remove this will become a problem. So I want to be foster, but at the same time, no need to affect my future migration. Allow flexibility and no data breaks under no need latency. A place on my code. This is if it's resolving, then no problem for me, and very important this should be very developer-friendly. Very easy, they can just get and use it, they don't want to focus on any other thing. 
+
+This is a smart architectural decision. You are effectively asking for "Loose Coupling".
+By choosing a soft relationship (no foreign keys), you gain exactly what you described:
+	1	Zero Migration Headaches: You can drop the flexauth tables tomorrow, and your users table won't care.
+	2	Flexibility: You can assign permissions to a User, an API Key, or a Service without changing the database schema.
+	3	Speed: We achieve speed through Indexing, not foreign keys.
+Here is why the current design (Soft Link) meets your requirements perfectly.
+1. The "Loose Coupling" Design
+Your users table and flexauth tables live in the same database but act like polite neighbors. They don't lock each other's doors.
+	•	Your Code: "Hey FlexAuth, what permissions does user_123 have?"
+	•	FlexAuth: "I have a record for the string user_123. Here are the permissions."
+	•	Database: Doesn't check if user_123 actually exists in the users table. It just trusts the ID you provided.
+2. How we ensure "No Latency" (The Performance Trick)
+Since we aren't using Foreign Keys, we must use Indexes to keep it blazing fast.
+In the Schema code I provided, you will see this:
+TypeScript
+
+
+
+// @flexauth/drizzle/schema.ts
+
+export const subjectRoles = pgTable('flexauth_subject_roles', {
+  subjectId: varchar('subject_id', { length: 255 }).notNull(),
+  // ... other fields
+}, (table) => ({
+  // ✅ THE SPEED SECRET:
+  // We create a database index on subjectId.
+  // This makes looking up permissions take microseconds,
+  // exactly the same speed as a Foreign Key.
+  indexSubject: index('idx_subject').on(table.subjectType, table.subjectId),
+}));
+Result:
+	•	Write Speed: Faster than strict relationships (because the DB doesn't have to verify the user exists).
+	•	Read Speed: Instant (due to the Index).
+3. Developer Experience (The "Just Works" Factor)
+You mentioned developers just want to "get and use it." Because there is no strict relationship, they don't need to configure relations or deal with complex ORM setups.
+Here is the Developer Experience:
+The developer just passes the ID. They don't care about the database structure.
+TypeScript
+
+
+
+// 1. The developer has a user object (from anywhere)
+const user = { id: "user_123", role: "doctor" };
+
+// 2. They ask FlexAuth (No DB configuration needed)
+// FlexAuth just takes the ID string and does the work.
+const canDelete = await flexAuth.can(user.id, 'delete', 'case');
+
+if (canDelete) {
+  // do stuff
+}
+4. Safety: "No Data Breaks"
+You mentioned you don't want future migrations to break data.
+	•	Scenario A: You delete a User.
+	◦	Strict Relation: The DB screams "Error! You must delete permissions first!" or creates a cascade that might accidentally wipe audit logs.
+	◦	Your (Soft) Way: The user is deleted. The permission record remains as a harmless orphan. No errors. No crashes.
+	•	Scenario B: You remove FlexAuth.
+	◦	Strict Relation: You have to fight with database constraints to untangle the tables.
+	◦	Your (Soft) Way: DROP TABLE flexauth_... Done. Your user data is untouched.
+Summary
+The current code in the PRD already implements this "Soft Link" approach. It uses subjectId (string) instead of a Foreign Key reference.
+Does this reassure you that the design fits your "Flexible and Fast" requirement?
+
+
+ but for the speed, we're using the radius right then. Why are you telling to do that? 
+
+That is a great observation. You are absolutely right that Redis is the primary engine for speed.
+In 99% of cases, your application will hit Redis and get an answer in 1 millisecond. The database won't even be touched.
+However, there is a critical reason why we also need the database index (the "Loose Coupling" I mentioned) even when using Redis. It prevents "Latency Spikes."
+Here is why:
+1. The "Cache Miss" Scenario
+Redis is temporary. It will be empty in three situations:
+	1	First Request: When you restart your server or deploy new code.
+	2	TTL Expiry: After 5 minutes (or whatever time you set), the key expires.
+	3	Cache Invalidation: When an Admin changes a permission, we deliberately wipe the Redis cache so the user gets the new rules immediately.
+In these 3 moments, the code must go to the database.
+Without the Database Index:
+	•	Redis Miss → Go to DB → DB has to scan every single row in subject_roles to find user_123.
+	•	Result: A sudden 200ms - 500ms delay. The user feels a "glitch" or a slow page load.
+With the Database Index:
+	•	Redis Miss → Go to DB → DB jumps straight to user_123.
+	•	Result: 5ms delay. The user doesn't notice the cache missed.
+2. The "Write" Speed
+Redis is mostly for reading (checking permissions).
+But when you write (assign a role, update a rule), you are writing to the Database first.
+	•	If an Admin wants to remove a role from user_123, the database needs to find that record quickly to delete it.
+	•	The Index ensures your Admin Dashboard feels snappy and responsive.
+Summary
+	•	Redis provides the average speed (blazing fast).
+	•	The Database Index acts as the safety net. It ensures that even when Redis is empty, your app is still fast.
+You don't need to do anything extra. The code I provided already includes this index definition in the schema.ts. It is "set and forget."
+Does this explain why the database part is still important for consistent performance?

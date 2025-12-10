@@ -1,0 +1,39 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "lib": ["ES2022"],
+    "strict": true,
+    "esModuleInterop": true,
+    "skipLibCheck": true,
+    "forceConsistentCasingInFileNames": true,
+    "declaration": true,
+    "declarationMap": true,
+    "sourceMap": true,
+    "outDir": "./dist",
+    "rootDir": ".",
+    "baseUrl": ".",
+    "paths": {
+      "@flexauth/core": ["./packages/core/src"],
+      "@flexauth/core/*": ["./packages/core/src/*"],
+      "@flexauth/drizzle": ["./packages/drizzle/src"],
+      "@flexauth/drizzle/*": ["./packages/drizzle/src/*"],
+      "@flexauth/express": ["./packages/express/src"],
+      "@flexauth/express/*": ["./packages/express/src/*"],
+      "@flexauth/react": ["./packages/react/src"],
+      "@flexauth/react/*": ["./packages/react/src/*"]
+    },
+    "resolveJsonModule": true,
+    "isolatedModules": true,
+    "noEmit": false,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "noImplicitReturns": true,
+    "noFallthroughCasesInSwitch": true,
+    "allowSyntheticDefaultImports": true,
+    "types": ["bun-types", "node"]
+  },
+  "include": ["packages/**/*.ts", "packages/**/*.tsx"],
+  "exclude": ["node_modules", "dist", "**/dist", "**/*.test.ts", "**/*.spec.ts"]
+}
