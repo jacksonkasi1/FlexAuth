@@ -1,5 +1,6 @@
 {
   "compilerOptions": {
+    "composite": true,
     "target": "ES2022",
     "module": "ESNext",
     "moduleResolution": "bundler",
@@ -24,8 +25,6 @@
       "@/conditions/*": ["./conditions/*"],
       "@/engine": ["./engine"],
       "@/engine/*": ["./engine/*"],
-      "@/cache": ["./cache"],
-      "@/cache/*": ["./cache/*"],
       "@/admin": ["./admin"],
       "@/admin/*": ["./admin/*"],
       "@/utils": ["./utils"],
