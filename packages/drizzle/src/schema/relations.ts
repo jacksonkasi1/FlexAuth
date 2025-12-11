@@ -3,18 +3,18 @@
  * Defines all relationships between FlexAuth tables using Drizzle ORM relations
  */
 
-import { relations } from 'drizzle-orm';
-import { resources } from './resources';
-import { actions } from './actions';
-import { resourceActions } from './resource-actions';
-import { conditions } from './conditions';
-import { tenants } from './tenants';
-import { roles } from './roles';
-import { rolePermissions } from './role-permissions';
-import { subjectRoles } from './subject-roles';
-import { subjectPermissions } from './subject-permissions';
-import { auditLogs } from './audit-logs';
-import { superAdminTransfers } from './super-admin-transfers';
+import { relations } from "drizzle-orm";
+import { resources } from "./resources";
+import { actions } from "./actions";
+import { resourceActions } from "./resource-actions";
+import { conditions } from "./conditions";
+import { tenants } from "./tenants";
+import { roles } from "./roles";
+import { rolePermissions } from "./role-permissions";
+import { subjectRoles } from "./subject-roles";
+import { subjectPermissions } from "./subject-permissions";
+import { auditLogs } from "./audit-logs";
+import { superAdminTransfers } from "./super-admin-transfers";
 
 // ============================================
 // RESOURCES RELATIONS
@@ -67,7 +67,7 @@ export const resourceActionsRelations = relations(
 
     /** Subject permissions using this resource-action */
     subjectPermissions: many(subjectPermissions),
-  })
+  }),
 );
 
 // ============================================
@@ -122,12 +122,12 @@ export const rolesRelations = relations(roles, ({ one, many }) => ({
   parentRole: one(roles, {
     fields: [roles.parentRoleId],
     references: [roles.id],
-    relationName: 'roleHierarchy',
+    relationName: "roleHierarchy",
   }),
 
   /** Child roles that inherit from this role */
   childRoles: many(roles, {
-    relationName: 'roleHierarchy',
+    relationName: "roleHierarchy",
   }),
 
   /** Permissions assigned to this role */
@@ -158,7 +158,7 @@ export const rolePermissionsRelations = relations(
       fields: [rolePermissions.resourceActionId],
       references: [resourceActions.id],
     }),
-  })
+  }),
 );
 
 // ============================================
@@ -203,7 +203,7 @@ export const subjectPermissionsRelations = relations(
       fields: [subjectPermissions.resourceActionId],
       references: [resourceActions.id],
     }),
-  })
+  }),
 );
 
 // ============================================
@@ -236,5 +236,5 @@ export const superAdminTransfersRelations = relations(
       fields: [superAdminTransfers.tenantId],
       references: [tenants.id],
     }),
-  })
+  }),
 );

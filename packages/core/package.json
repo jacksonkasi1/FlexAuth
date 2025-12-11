@@ -1,36 +1,60 @@
 {
   "name": "@flexauth/core",
-  "version": "1.0.3",
+  "version": "1.0.5",
   "description": "Core FlexAuth RBAC SDK - Flexible Role-Based Access Control",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/jacksonkasi1/FlexAuth.git"
   },
   "type": "module",
-  "main": "./dist/index.js",
+  "main": "./dist/index.cjs",
   "module": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "exports": {
     ".": {
-      "import": "./dist/index.js",
-      "types": "./dist/index.d.ts"
+      "import": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      },
+      "require": {
+        "types": "./dist/index.d.cts",
+        "default": "./dist/index.cjs"
+      }
     },
     "./types": {
-      "import": "./dist/types/index.js",
-      "types": "./dist/types/index.d.ts"
+      "import": {
+        "types": "./dist/types/index.d.ts",
+        "default": "./dist/types/index.js"
+      },
+      "require": {
+        "types": "./dist/types/index.d.cts",
+        "default": "./dist/types/index.cjs"
+      }
     },
     "./adapters": {
-      "import": "./dist/adapters/index.js",
-      "types": "./dist/adapters/index.d.ts"
+      "import": {
+        "types": "./dist/adapters/index.d.ts",
+        "default": "./dist/adapters/index.js"
+      },
+      "require": {
+        "types": "./dist/adapters/index.d.cts",
+        "default": "./dist/adapters/index.cjs"
+      }
     },
     "./conditions": {
-      "import": "./dist/conditions/index.js",
-      "types": "./dist/conditions/index.d.ts"
+      "import": {
+        "types": "./dist/conditions/index.d.ts",
+        "default": "./dist/conditions/index.js"
+      },
+      "require": {
+        "types": "./dist/conditions/index.d.cts",
+        "default": "./dist/conditions/index.cjs"
+      }
     }
   },
   "scripts": {
-    "build": "tsc",
-    "dev": "tsc --watch",
+    "build": "tsup",
+    "dev": "tsup --watch",
     "clean": "rm -rf dist",
     "test": "bun test",
     "typecheck": "tsc --noEmit"
@@ -40,6 +64,7 @@
   },
   "devDependencies": {
     "@types/node": "^20.10.0",
+    "tsup": "^8.5.1",
     "typescript": "^5.3.0"
   },
   "peerDependencies": {

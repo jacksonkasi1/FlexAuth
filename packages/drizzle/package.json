@@ -1,28 +1,40 @@
 {
   "name": "@flexauth/drizzle",
-  "version": "1.0.2",
+  "version": "1.0.4",
   "description": "FlexAuth Drizzle ORM Integration - Database schema and migrations",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/jacksonkasi1/FlexAuth.git"
   },
   "type": "module",
-  "main": "./dist/index.js",
+  "main": "./dist/index.cjs",
   "module": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "exports": {
     ".": {
-      "import": "./dist/index.js",
-      "types": "./dist/index.d.ts"
+      "import": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      },
+      "require": {
+        "types": "./dist/index.d.cts",
+        "default": "./dist/index.cjs"
+      }
     },
     "./schema": {
-      "import": "./dist/schema/index.js",
-      "types": "./dist/schema/index.d.ts"
+      "import": {
+        "types": "./dist/schema/index.d.ts",
+        "default": "./dist/schema/index.js"
+      },
+      "require": {
+        "types": "./dist/schema/index.d.cts",
+        "default": "./dist/schema/index.cjs"
+      }
     }
   },
   "scripts": {
-    "build": "tsc",
-    "dev": "tsc --watch",
+    "build": "tsup",
+    "dev": "tsup --watch",
     "clean": "rm -rf dist",
     "test": "bun test",
     "typecheck": "tsc --noEmit",
@@ -35,6 +47,7 @@
   "devDependencies": {
     "@types/node": "^20.10.0",
     "drizzle-kit": "^0.20.0",
+    "tsup": "^8.5.1",
     "typescript": "^5.3.0"
   },
   "peerDependencies": {

@@ -14,9 +14,9 @@ import {
   text,
   uniqueIndex,
   index,
-} from 'drizzle-orm/pg-core';
-import { tenants } from './tenants';
-import { resourceActions } from './resource-actions';
+} from "drizzle-orm/pg-core";
+import { tenants } from "./tenants";
+import { resourceActions } from "./resource-actions";
 
 /**
  * Applied condition type for subject permissions
@@ -35,73 +35,73 @@ export interface SubjectConditionType {
  * These take precedence over role-based permissions
  */
 export const subjectPermissions = pgTable(
-  'flexauth_subject_permissions',
+  "flexauth_subject_permissions",
   {
     /** Primary key */
-    id: uuid('id').defaultRandom().primaryKey(),
+    id: uuid("id").defaultRandom().primaryKey(),
 
     /** Subject type (e.g., 'user', 'service', 'api_key') */
-    subjectType: varchar('subject_type', { length: 50 })
-      .default('user')
+    subjectType: varchar("subject_type", { length: 50 })
+      .default("user")
       .notNull(),
 
     /** Subject ID (your user ID from your user table) */
-    subjectId: varchar('subject_id', { length: 255 }).notNull(),
+    subjectId: varchar("subject_id", { length: 255 }).notNull(),
 
     /** Reference to the tenant */
-    tenantId: uuid('tenant_id')
+    tenantId: uuid("tenant_id")
       .notNull()
-      .references(() => tenants.id, { onDelete: 'cascade' }),
+      .references(() => tenants.id, { onDelete: "cascade" }),
 
     /** Reference to the resource-action mapping */
-    resourceActionId: uuid('resource_action_id')
+    resourceActionId: uuid("resource_action_id")
       .notNull()
-      .references(() => resourceActions.id, { onDelete: 'cascade' }),
+      .references(() => resourceActions.id, { onDelete: "cascade" }),
 
     /** Whether the permission is allowed (overrides role permissions) */
-    isAllowed: boolean('is_allowed').notNull(),
+    isAllowed: boolean("is_allowed").notNull(),
 
     /** Conditions that must be met for this permission */
-    conditions: jsonb('conditions')
+    conditions: jsonb("conditions")
       .$type<SubjectConditionType[]>()
       .default([])
       .notNull(),
 
     /** Who granted this permission */
-    grantedBy: varchar('granted_by', { length: 255 }),
+    grantedBy: varchar("granted_by", { length: 255 }),
 
     /** Reason for granting/denying this permission */
-    reason: text('reason'),
+    reason: text("reason"),
 
     /** Timestamp when the permission was created */
-    createdAt: timestamp('created_at').defaultNow().notNull(),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
 
     /** Timestamp when the permission was last updated */
-    updatedAt: timestamp('updated_at').defaultNow().notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
 
     /** When this permission expires (optional) */
-    expiresAt: timestamp('expires_at'),
+    expiresAt: timestamp("expires_at"),
   },
   (table) => ({
     /** Unique constraint on subject-tenant-resource-action combination */
-    uniqueSubjectPermission: uniqueIndex('unique_subject_permission').on(
+    uniqueSubjectPermission: uniqueIndex("unique_subject_permission").on(
       table.subjectType,
       table.subjectId,
       table.tenantId,
-      table.resourceActionId
+      table.resourceActionId,
     ),
 
     /** Index for querying by subject */
-    indexSubjectPerms: index('idx_subject_permissions_subject').on(
+    indexSubjectPerms: index("idx_subject_permissions_subject").on(
       table.subjectType,
-      table.subjectId
+      table.subjectId,
     ),
 
     /** Index for querying by tenant */
-    indexTenantPerms: index('idx_subject_permissions_tenant').on(
-      table.tenantId
+    indexTenantPerms: index("idx_subject_permissions_tenant").on(
+      table.tenantId,
     ),
-  })
+  }),
 );
 
 /**
