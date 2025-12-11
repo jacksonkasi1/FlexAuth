@@ -32,6 +32,14 @@ import {
   checkAll,
 } from "@/engine/bulk-check";
 import { CacheKey } from "@/engine/cache-keys";
+import {
+  PermissionService,
+  createPermissionService,
+} from "@/admin/permission-service";
+import type {
+  PermissionMatrixEntry,
+  SetRolePermissionOptions,
+} from "@/admin/types";
 
 /**
  * FlexAuth - Flexible Role-Based Access Control
@@ -563,6 +571,7 @@ class FlexAuthAdmin {
   private config: Required<FlexAuthConfig>;
   private logger: Logger;
   private flexAuth: FlexAuth;
+  private permissionService: PermissionService;
 
   constructor(
     config: Required<FlexAuthConfig>,
@@ -572,6 +581,11 @@ class FlexAuthAdmin {
     this.config = config;
     this.logger = logger;
     this.flexAuth = flexAuth;
+    this.permissionService = createPermissionService({
+      db: config.db,
+      cache: config.cache,
+      logger: logger,
+    });
   }
 
   // ==========================================
@@ -659,15 +673,30 @@ class FlexAuthAdmin {
     roleId: string,
     resource: string,
     action: string,
-    _config: PermissionConfig,
+    config: PermissionConfig,
   ): Promise<void> {
-    // Implementation would:
-    // 1. Get or create resource-action mapping
-    // 2. Upsert role permission with conditions
-    // 3. Invalidate cache
+    // Delegate to permission service which handles DB persistence
+    const options: SetRolePermissionOptions = {
+      isAllowed: config.isAllowed ?? true,
+      conditions: config.conditions || [],
+    };
+
+    await this.permissionService.setRolePermission(
+      roleId,
+      resource,
+      action,
+      options,
+    );
 
     this.logger.info(`Role permission set: ${roleId} - ${resource}:${action}`);
     await this.flexAuth.invalidateRole(roleId);
+  }
+
+  /**
+   * Get permissions for a specific role
+   */
+  async getRolePermissions(roleId: string): Promise<PermissionMatrixEntry[]> {
+    return this.permissionService.getRolePermissions(roleId);
   }
 
   /**
@@ -788,10 +817,39 @@ class FlexAuthAdmin {
 
   /**
    * Get permission matrix for admin UI
+   * Returns all roles with their permissions for a tenant, or permissions for a specific role
    */
-  async getPermissionMatrix(_tenantId: string): Promise<unknown[]> {
-    // This would return a matrix of all subjects/roles with their permissions
-    return [];
+  async getPermissionMatrix(
+    tenantIdOrRoleId: string,
+  ): Promise<PermissionMatrixEntry[]> {
+    // Check if it's a role ID (UUID format) or tenant ID
+    const isUuid =
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+        tenantIdOrRoleId,
+      );
+
+    if (isUuid) {
+      // Treat as role ID - get permissions for specific role
+      return this.permissionService.getRolePermissions(tenantIdOrRoleId);
+    }
+
+    // Treat as tenant ID - get all roles and their permissions
+    const roles = (await this.getRoles(tenantIdOrRoleId)) as Array<{
+      id: string;
+      key: string;
+      displayName: string;
+    }>;
+
+    const allPermissions: PermissionMatrixEntry[] = [];
+
+    for (const role of roles) {
+      const rolePermissions = await this.permissionService.getRolePermissions(
+        role.id,
+      );
+      allPermissions.push(...rolePermissions);
+    }
+
+    return allPermissions;
   }
 
   /**

@@ -4,19 +4,7 @@
  */
 
 import type { Context, MiddlewareHandler } from "hono";
-
-/**
- * FlexAuth interface for type safety
- * Using a minimal interface to avoid direct dependency resolution issues
- */
-interface FlexAuthLike {
-  can: (
-    subject: { id: string; type: string },
-    action: string,
-    resource: string,
-    context?: Record<string, unknown>,
-  ) => Promise<boolean>;
-}
+import type { FlexAuth } from "@flexauth/core";
 
 /**
  * FlexAuth context extension
@@ -58,7 +46,7 @@ declare module "hono" {
  */
 export interface FlexAuthMiddlewareOptions {
   /** FlexAuth instance */
-  flexAuth: FlexAuthLike;
+  flexAuth: FlexAuth;
 
   /**
    * Function to extract subject from context
@@ -162,8 +150,11 @@ export function flexAuthMiddleware(
         return false;
       }
 
+      // We explicitly cast the subject object to any to ensure runtime compatibility
+      // with FlexAuth core which expects specific SubjectType unions but handles strings/objects at runtime
       return flexAuth.can(
-        { id: subject.id, type: subject.type || "user" },
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        { id: subject.id, type: subject.type || "user" } as any,
         action,
         resource,
         {

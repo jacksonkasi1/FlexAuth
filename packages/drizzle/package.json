@@ -1,6 +1,6 @@
 {
   "name": "@flexauth/drizzle",
-  "version": "1.0.4",
+  "version": "1.0.5",
   "description": "FlexAuth Drizzle ORM Integration - Database schema and migrations",
   "repository": {
     "type": "git",
@@ -42,11 +42,11 @@
     "migrate": "drizzle-kit migrate"
   },
   "dependencies": {
-    "drizzle-orm": "^0.29.0"
+    "drizzle-orm": "^0.38.4"
   },
   "devDependencies": {
     "@types/node": "^20.10.0",
-    "drizzle-kit": "^0.20.0",
+    "drizzle-kit": "^0.30.4",
     "tsup": "^8.5.1",
     "typescript": "^5.3.0"
   },
