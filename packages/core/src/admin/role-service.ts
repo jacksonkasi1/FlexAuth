@@ -3,7 +3,8 @@
  * Handles all role-related admin operations
  */
 
-import type { DatabaseAdapter, Logger } from "@/types/config";
+import type { DatabaseAdapter, Logger, EqFunction } from "@/types/config";
+import { resolveTable } from "@/types/config";
 import type { CacheAdapter } from "@/adapters/types";
 import type {
   CreateRoleOptions,
@@ -34,11 +35,17 @@ export class RoleService {
   private db: DatabaseAdapter;
   private cache: CacheAdapter;
   private logger: Logger;
+  private eq: EqFunction;
 
   constructor(config: RoleServiceConfig) {
     this.db = config.db;
     this.cache = config.cache;
     this.logger = config.logger;
+    this.eq =
+      config.db.eq ||
+      (() => {
+        throw new Error("eq function not provided in database adapter");
+      });
   }
 
   /**
@@ -49,19 +56,27 @@ export class RoleService {
     options: CreateRoleOptions,
   ): Promise<CreateRoleResult> {
     try {
-      const result = await this.db.insert("flexauth_roles").values({
-        tenantId,
-        key: options.key,
-        displayName: options.displayName,
-        description: options.description || null,
-        parentRoleId: options.parentRoleId || null,
-        isSystem: options.isSystem ?? false,
-        isActive: true,
-        createdAt: new Date(),
-        updatedAt: new Date(),
-      });
+      const rolesTable = resolveTable(this.db, "flexauth_roles");
+      const results = await this.db
+        .insert(rolesTable)
+        .values({
+          tenantId,
+          key: options.key,
+          displayName: options.displayName,
+          description: options.description || null,
+          parentRoleId: options.parentRoleId || null,
+          isSystem: options.isSystem ?? false,
+          isActive: true,
+          createdAt: new Date(),
+          updatedAt: new Date(),
+        })
+        .returning();
 
-      const id = (result as { id: string }).id;
+      const inserted = results[0] as { id: string } | undefined;
+      if (!inserted) {
+        throw new Error("Failed to create role");
+      }
+      const id = inserted.id;
 
       this.logger.info(
         `Role created: ${options.key} (${id}) in tenant ${tenantId}`,
@@ -79,13 +94,18 @@ export class RoleService {
    */
   async updateRole(roleId: string, options: UpdateRoleOptions): Promise<void> {
     try {
+      const rolesTable = resolveTable(this.db, "flexauth_roles") as {
+        id: unknown;
+      };
+      const idColumn = rolesTable.id;
       await this.db
-        .update("flexauth_roles")
+        .update(rolesTable)
         .set({
           ...options,
           updatedAt: new Date(),
         })
-        .where({ id: roleId });
+        .where(this.eq(idColumn, roleId))
+        .returning();
 
       // Invalidate cache for this role
       await this.invalidateRoleCache(roleId);
@@ -105,17 +125,26 @@ export class RoleService {
       // Invalidate cache before deletion
       await this.invalidateRoleCache(roleId);
 
+      // Get the roles table - it's a Drizzle table with .id column
+      const rolesTable = resolveTable(this.db, "flexauth_roles") as {
+        id: unknown;
+      };
+
+      // Access the id column from the table for the where clause
+      const idColumn = rolesTable.id;
+
       if (hard) {
-        await this.db.delete("flexauth_roles").where({ id: roleId });
+        await this.db.delete(rolesTable).where(this.eq(idColumn, roleId));
         this.logger.info(`Role hard deleted: ${roleId}`);
       } else {
         await this.db
-          .update("flexauth_roles")
+          .update(rolesTable)
           .set({
             isActive: false,
             updatedAt: new Date(),
           })
-          .where({ id: roleId });
+          .where(this.eq(idColumn, roleId))
+          .returning();
         this.logger.info(`Role soft deleted: ${roleId}`);
       }
     } catch (error) {

@@ -3,7 +3,8 @@
  * Handles all subject-related admin operations (role assignments, super admin management)
  */
 
-import type { DatabaseAdapter, Logger } from "@/types/config";
+import type { DatabaseAdapter, Logger, EqFunction } from "@/types/config";
+import { resolveTable } from "@/types/config";
 import type { CacheAdapter } from "@/adapters/types";
 import type { SubjectRoleScope } from "@/types/role";
 import type {
@@ -99,11 +100,17 @@ export class SubjectService {
   private db: DatabaseAdapter;
   private cache: CacheAdapter;
   private logger: Logger;
+  private eq: EqFunction;
 
   constructor(config: SubjectServiceConfig) {
     this.db = config.db;
     this.cache = config.cache;
     this.logger = config.logger;
+    this.eq =
+      config.db.eq ||
+      (() => {
+        throw new Error("eq function not provided in database adapter");
+      });
   }
 
   /**
@@ -143,11 +150,16 @@ export class SubjectService {
           ),
       });
 
+      const subjectRolesTable = resolveTable(
+        this.db,
+        "flexauth_subject_roles",
+      ) as { id: unknown };
+
       if (existing) {
         // Reactivate existing assignment
         const existingId = (existing as { id: string }).id;
         await this.db
-          .update("flexauth_subject_roles")
+          .update(subjectRolesTable)
           .set({
             isActive: true,
             isSuperAdmin: options?.isSuperAdmin ?? false,
@@ -156,7 +168,8 @@ export class SubjectService {
             expiresAt: options?.expiresAt || null,
             updatedAt: new Date(),
           })
-          .where({ id: existingId });
+          .where(this.eq(subjectRolesTable.id, existingId))
+          .returning();
 
         // Invalidate cache
         await this.invalidateSubjectCache(subjectId, subjectType);
@@ -168,21 +181,28 @@ export class SubjectService {
       }
 
       // Create new assignment
-      const result = await this.db.insert("flexauth_subject_roles").values({
-        subjectId,
-        subjectType,
-        roleId,
-        tenantId,
-        isSuperAdmin: options?.isSuperAdmin ?? false,
-        scope: options?.scope || null,
-        assignedBy: options?.assignedBy || null,
-        expiresAt: options?.expiresAt || null,
-        isActive: true,
-        createdAt: new Date(),
-        updatedAt: new Date(),
-      });
+      const results = await this.db
+        .insert(subjectRolesTable)
+        .values({
+          subjectId,
+          subjectType,
+          roleId,
+          tenantId,
+          isSuperAdmin: options?.isSuperAdmin ?? false,
+          scope: options?.scope || null,
+          assignedBy: options?.assignedBy || null,
+          expiresAt: options?.expiresAt || null,
+          isActive: true,
+          createdAt: new Date(),
+          updatedAt: new Date(),
+        })
+        .returning();
 
-      const id = (result as { id: string }).id;
+      const inserted = results[0] as { id: string } | undefined;
+      if (!inserted) {
+        throw new Error("Failed to create role assignment");
+      }
+      const id = inserted.id;
 
       // Invalidate cache
       await this.invalidateSubjectCache(subjectId, subjectType);
@@ -210,18 +230,48 @@ export class SubjectService {
     subjectType = "user",
   ): Promise<void> {
     try {
+      // Find existing assignment first
+      const existing = await this.db.query.subjectRoles.findFirst({
+        where: (
+          sr: {
+            subjectId: string;
+            subjectType: string;
+            roleId: string;
+            tenantId: string;
+          },
+          {
+            and,
+            eq,
+          }: {
+            and: (...args: boolean[]) => boolean;
+            eq: (a: string, b: string) => boolean;
+          },
+        ) =>
+          and(
+            eq(sr.subjectId, subjectId),
+            eq(sr.subjectType, subjectType),
+            eq(sr.roleId, roleId),
+            eq(sr.tenantId, tenantId),
+          ),
+      });
+
+      if (!existing) {
+        throw new Error("Role assignment not found");
+      }
+
+      const subjectRolesTable = resolveTable(
+        this.db,
+        "flexauth_subject_roles",
+      ) as { id: unknown };
+      const existingId = (existing as { id: string }).id;
       await this.db
-        .update("flexauth_subject_roles")
+        .update(subjectRolesTable)
         .set({
           isActive: false,
           updatedAt: new Date(),
         })
-        .where({
-          subjectId,
-          subjectType,
-          roleId,
-          tenantId,
-        });
+        .where(this.eq(subjectRolesTable.id, existingId))
+        .returning();
 
       // Invalidate cache
       await this.invalidateSubjectCache(subjectId, subjectType);
@@ -479,15 +529,22 @@ export class SubjectService {
           ),
       });
 
+      const subjectRolesTable = resolveTable(
+        this.db,
+        "flexauth_subject_roles",
+      ) as { id: unknown };
+
       if (existing) {
+        const existingId = (existing as { id: string }).id;
         await this.db
-          .update("flexauth_subject_roles")
+          .update(subjectRolesTable)
           .set({
             isSuperAdmin: true,
             assignedBy: grantedBy,
             updatedAt: new Date(),
           })
-          .where({ id: (existing as { id: string }).id });
+          .where(this.eq(subjectRolesTable.id, existingId))
+          .returning();
       } else {
         // Need a role to grant super admin - use first available role or create system role
         throw new Error(
@@ -542,14 +599,21 @@ export class SubjectService {
           ),
       });
 
+      const subjectRolesTable = resolveTable(
+        this.db,
+        "flexauth_subject_roles",
+      ) as { id: unknown };
+
       for (const assignment of assignments) {
+        const assignmentId = (assignment as { id: string }).id;
         await this.db
-          .update("flexauth_subject_roles")
+          .update(subjectRolesTable)
           .set({
             isSuperAdmin: false,
             updatedAt: new Date(),
           })
-          .where({ id: (assignment as { id: string }).id });
+          .where(this.eq(subjectRolesTable.id, assignmentId))
+          .returning();
       }
 
       // Invalidate cache
@@ -590,18 +654,28 @@ export class SubjectService {
         );
       }
 
+      const subjectRolesTable = resolveTable(
+        this.db,
+        "flexauth_subject_roles",
+      ) as { id: unknown };
+      const superAdminTransfersTable = resolveTable(
+        this.db,
+        "flexauth_super_admin_transfers",
+      );
+
       await this.db
-        .update("flexauth_subject_roles")
+        .update(subjectRolesTable)
         .set({
           isSuperAdmin: true,
           assignedBy: transferredBy,
           updatedAt: new Date(),
         })
-        .where({ id: toRoles[0].id });
+        .where(this.eq(subjectRolesTable.id, toRoles[0].id))
+        .returning();
 
       // Log the transfer
-      const transferResult = await this.db
-        .insert("flexauth_super_admin_transfers")
+      const transferResults = await this.db
+        .insert(superAdminTransfersTable)
         .values({
           tenantId,
           fromSubjectId,
@@ -611,9 +685,14 @@ export class SubjectService {
           reason: reason || null,
           transferredBy,
           createdAt: new Date(),
-        });
+        })
+        .returning();
 
-      const transferId = (transferResult as { id: string }).id;
+      const transferInserted = transferResults[0] as { id: string } | undefined;
+      if (!transferInserted) {
+        throw new Error("Failed to create transfer record");
+      }
+      const transferId = transferInserted.id;
 
       // Invalidate caches
       await Promise.all([

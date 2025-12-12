@@ -1,10 +1,11 @@
 /**
  * FlexAuth Audit Service
- * Handles audit log querying and management
+ * Handles audit logging operations
  */
 
-import type { DatabaseAdapter, Logger } from '@/types/config';
-import type { AuditLogQueryOptions } from './types';
+import type { DatabaseAdapter, Logger, EqFunction } from "@/types/config";
+import { resolveTable } from "@/types/config";
+import type { AuditLogQueryOptions } from "./types";
 
 /**
  * Audit service configuration
@@ -43,7 +44,7 @@ export interface AuditLogEntry {
   resourceId: string | null;
 
   /** Decision (allowed or denied) */
-  decision: 'allowed' | 'denied';
+  decision: "allowed" | "denied";
 
   /** How the permission was resolved */
   resolvedBy: string;
@@ -120,7 +121,7 @@ export interface CreateAuditLogInput {
   resourceId?: string;
 
   /** Decision (allowed or denied) */
-  decision: 'allowed' | 'denied';
+  decision: "allowed" | "denied";
 
   /** How the permission was resolved */
   resolvedBy: string;
@@ -148,10 +149,16 @@ export interface CreateAuditLogInput {
 export class AuditService {
   private db: DatabaseAdapter;
   private logger: Logger;
+  private eq: EqFunction;
 
   constructor(config: AuditServiceConfig) {
     this.db = config.db;
     this.logger = config.logger;
+    this.eq =
+      config.db.eq ||
+      (() => {
+        throw new Error("eq function not provided in database adapter");
+      });
   }
 
   /**
@@ -159,29 +166,37 @@ export class AuditService {
    */
   async createLog(input: CreateAuditLogInput): Promise<{ id: string }> {
     try {
-      const result = await this.db.insert('flexauth_audit_logs').values({
-        tenantId: input.tenantId,
-        subjectId: input.subjectId,
-        subjectType: input.subjectType,
-        resource: input.resource,
-        action: input.action,
-        resourceId: input.resourceId || null,
-        decision: input.decision,
-        resolvedBy: input.resolvedBy,
-        reason: input.reason || null,
-        context: input.context || null,
-        ipAddress: input.ipAddress || null,
-        userAgent: input.userAgent || null,
-        durationMs: input.durationMs || null,
-        createdAt: new Date(),
-      });
+      const auditLogsTable = resolveTable(this.db, "flexauth_audit_logs");
+      const results = await this.db
+        .insert(auditLogsTable)
+        .values({
+          tenantId: input.tenantId,
+          subjectId: input.subjectId,
+          subjectType: input.subjectType,
+          resource: input.resource,
+          action: input.action,
+          resourceId: input.resourceId || null,
+          decision: input.decision,
+          resolvedBy: input.resolvedBy,
+          reason: input.reason || null,
+          context: input.context || null,
+          ipAddress: input.ipAddress || null,
+          userAgent: input.userAgent || null,
+          durationMs: input.durationMs || null,
+          createdAt: new Date(),
+        })
+        .returning();
 
-      const id = (result as { id: string }).id;
+      const inserted = results[0] as { id: string } | undefined;
+      if (!inserted) {
+        throw new Error("Failed to create audit log");
+      }
+      const id = inserted.id;
 
       this.logger.debug(`Audit log created: ${id}`);
       return { id };
     } catch (error) {
-      this.logger.error('Failed to create audit log', error);
+      this.logger.error("Failed to create audit log", error);
       throw error;
     }
   }
@@ -246,11 +261,19 @@ export class AuditService {
         limit: options?.limit ?? 50,
         offset: options?.offset ?? 0,
         orderBy: (
-          log: { createdAt: unknown; subjectId: unknown; resource: unknown; action: unknown },
-          { asc, desc }: { asc: (a: unknown) => unknown; desc: (a: unknown) => unknown },
+          log: {
+            createdAt: unknown;
+            subjectId: unknown;
+            resource: unknown;
+            action: unknown;
+          },
+          {
+            asc,
+            desc,
+          }: { asc: (a: unknown) => unknown; desc: (a: unknown) => unknown },
         ) => {
-          const field = options?.orderBy || 'createdAt';
-          const direction = options?.orderDirection === 'asc' ? asc : desc;
+          const field = options?.orderBy || "createdAt";
+          const direction = options?.orderDirection === "asc" ? asc : desc;
           return direction(log[field as keyof typeof log]);
         },
       });
@@ -268,7 +291,7 @@ export class AuditService {
         total: allLogs.length,
       };
     } catch (error) {
-      this.logger.error('Failed to get audit logs', error);
+      this.logger.error("Failed to get audit logs", error);
       throw error;
     }
   }
@@ -303,12 +326,20 @@ export class AuditService {
     subjectId: string,
     subjectType: string,
     tenantId: string,
-    options?: Pick<AuditLogQueryOptions, 'limit' | 'offset' | 'startDate' | 'endDate'>,
+    options?: Pick<
+      AuditLogQueryOptions,
+      "limit" | "offset" | "startDate" | "endDate"
+    >,
   ): Promise<AuditLogEntry[]> {
     try {
       const logs = await this.db.query.auditLogs.findMany({
         where: (
-          log: { tenantId: string; subjectId: string; subjectType: string; createdAt: Date },
+          log: {
+            tenantId: string;
+            subjectId: string;
+            subjectType: string;
+            createdAt: Date;
+          },
           {
             and,
             eq,
@@ -356,7 +387,7 @@ export class AuditService {
    */
   async getStats(
     tenantId: string,
-    options?: Pick<AuditLogQueryOptions, 'startDate' | 'endDate'>,
+    options?: Pick<AuditLogQueryOptions, "startDate" | "endDate">,
   ): Promise<AuditLogStats> {
     try {
       // Get all logs within the time range
@@ -392,8 +423,8 @@ export class AuditService {
 
       // Calculate statistics
       const total = entries.length;
-      const allowed = entries.filter((e) => e.decision === 'allowed').length;
-      const denied = entries.filter((e) => e.decision === 'denied').length;
+      const allowed = entries.filter((e) => e.decision === "allowed").length;
+      const denied = entries.filter((e) => e.decision === "denied").length;
 
       // Top resources
       const resourceCounts = new Map<string, number>();
@@ -407,7 +438,10 @@ export class AuditService {
         .slice(0, 10);
 
       // Top subjects
-      const subjectCounts = new Map<string, { subjectType: string; count: number }>();
+      const subjectCounts = new Map<
+        string,
+        { subjectType: string; count: number }
+      >();
       for (const entry of entries) {
         const key = `${entry.subjectType}:${entry.subjectId}`;
         const existing = subjectCounts.get(key);
@@ -419,7 +453,7 @@ export class AuditService {
       }
       const topSubjects = Array.from(subjectCounts.entries())
         .map(([key, value]) => ({
-          subjectId: key.split(':')[1],
+          subjectId: key.split(":")[1],
           subjectType: value.subjectType,
           count: value.count,
         }))
@@ -444,7 +478,7 @@ export class AuditService {
         avgDurationMs,
       };
     } catch (error) {
-      this.logger.error('Failed to get audit stats', error);
+      this.logger.error("Failed to get audit stats", error);
       throw error;
     }
   }
@@ -452,7 +486,10 @@ export class AuditService {
   /**
    * Delete old audit logs (for data retention)
    */
-  async deleteOldLogs(tenantId: string, olderThan: Date): Promise<{ deleted: number }> {
+  async deleteOldLogs(
+    tenantId: string,
+    olderThan: Date,
+  ): Promise<{ deleted: number }> {
     try {
       // Get logs to delete
       const logsToDelete = await this.db.query.auditLogs.findMany({
@@ -473,16 +510,22 @@ export class AuditService {
       const count = logsToDelete.length;
 
       // Delete logs (in production, use a single DELETE query)
+      const auditLogsTable = resolveTable(this.db, "flexauth_audit_logs") as {
+        id: unknown;
+      };
       for (const log of logsToDelete) {
-        await this.db.delete('flexauth_audit_logs').where({
-          id: (log as { id: string }).id,
-        });
+        const logId = (log as { id: string }).id;
+        await this.db
+          .delete(auditLogsTable)
+          .where(this.eq(auditLogsTable.id, logId));
       }
 
-      this.logger.info(`Deleted ${count} old audit logs for tenant ${tenantId}`);
+      this.logger.info(
+        `Deleted ${count} old audit logs for tenant ${tenantId}`,
+      );
       return { deleted: count };
     } catch (error) {
-      this.logger.error('Failed to delete old audit logs', error);
+      this.logger.error("Failed to delete old audit logs", error);
       throw error;
     }
   }
@@ -492,17 +535,19 @@ export class AuditService {
    */
   async getSuperAdminTransfers(
     tenantId: string,
-    options?: Pick<AuditLogQueryOptions, 'limit' | 'offset'>,
-  ): Promise<Array<{
-    id: string;
-    fromSubjectId: string;
-    fromSubjectType: string;
-    toSubjectId: string;
-    toSubjectType: string;
-    reason: string | null;
-    transferredBy: string;
-    createdAt: Date;
-  }>> {
+    options?: Pick<AuditLogQueryOptions, "limit" | "offset">,
+  ): Promise<
+    Array<{
+      id: string;
+      fromSubjectId: string;
+      fromSubjectType: string;
+      toSubjectId: string;
+      toSubjectType: string;
+      reason: string | null;
+      transferredBy: string;
+      createdAt: Date;
+    }>
+  > {
     try {
       const transfers = await this.db.query.superAdminTransfers.findMany({
         where: (
@@ -540,7 +585,7 @@ export class AuditService {
         };
       });
     } catch (error) {
-      this.logger.error('Failed to get super admin transfers', error);
+      this.logger.error("Failed to get super admin transfers", error);
       throw error;
     }
   }
@@ -557,7 +602,7 @@ export class AuditService {
       resource: string;
       action: string;
       resourceId: string | null;
-      decision: 'allowed' | 'denied';
+      decision: "allowed" | "denied";
       resolvedBy: string;
       reason: string | null;
       context: Record<string, unknown> | null;

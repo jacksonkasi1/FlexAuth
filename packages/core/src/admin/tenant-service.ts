@@ -3,7 +3,8 @@
  * Handles tenant management operations
  */
 
-import type { DatabaseAdapter, Logger } from "@/types/config";
+import type { DatabaseAdapter, Logger, EqFunction } from "@/types/config";
+import { resolveTable } from "@/types/config";
 import type { CacheAdapter } from "@/adapters/types";
 import type { TenantStats } from "./types";
 
@@ -115,11 +116,17 @@ export class TenantService {
   private db: DatabaseAdapter;
   private cache: CacheAdapter;
   private logger: Logger;
+  private eq: EqFunction;
 
   constructor(config: TenantServiceConfig) {
     this.db = config.db;
     this.cache = config.cache;
     this.logger = config.logger;
+    this.eq =
+      config.db.eq ||
+      (() => {
+        throw new Error("eq function not provided in database adapter");
+      });
   }
 
   /**
@@ -127,17 +134,25 @@ export class TenantService {
    */
   async createTenant(options: CreateTenantOptions): Promise<{ id: string }> {
     try {
-      const result = await this.db.insert("flexauth_tenants").values({
-        key: options.key,
-        displayName: options.displayName,
-        description: options.description || null,
-        settings: options.settings || {},
-        isActive: true,
-        createdAt: new Date(),
-        updatedAt: new Date(),
-      });
+      const tenantsTable = resolveTable(this.db, "flexauth_tenants");
+      const results = await this.db
+        .insert(tenantsTable)
+        .values({
+          key: options.key,
+          displayName: options.displayName,
+          description: options.description || null,
+          settings: options.settings || {},
+          isActive: true,
+          createdAt: new Date(),
+          updatedAt: new Date(),
+        })
+        .returning();
 
-      const id = (result as { id: string }).id;
+      const inserted = results[0] as { id: string } | undefined;
+      if (!inserted) {
+        throw new Error("Failed to create tenant");
+      }
+      const id = inserted.id;
 
       this.logger.info(`Tenant created: ${options.key} (${id})`);
       return { id };
@@ -181,10 +196,14 @@ export class TenantService {
         updateData.isActive = options.isActive;
       }
 
+      const tenantsTable = resolveTable(this.db, "flexauth_tenants") as {
+        id: unknown;
+      };
       await this.db
-        .update("flexauth_tenants")
+        .update(tenantsTable)
         .set(updateData)
-        .where({ id: tenantId });
+        .where(this.eq(tenantsTable.id, tenantId))
+        .returning();
 
       // Invalidate cache
       await this.invalidateTenantCache(tenantId);
@@ -204,17 +223,23 @@ export class TenantService {
       // Invalidate cache before deletion
       await this.invalidateTenantCache(tenantId);
 
+      const tenantsTable = resolveTable(this.db, "flexauth_tenants") as {
+        id: unknown;
+      };
       if (hard) {
-        await this.db.delete("flexauth_tenants").where({ id: tenantId });
+        await this.db
+          .delete(tenantsTable)
+          .where(this.eq(tenantsTable.id, tenantId));
         this.logger.info(`Tenant hard deleted: ${tenantId}`);
       } else {
         await this.db
-          .update("flexauth_tenants")
+          .update(tenantsTable)
           .set({
             isActive: false,
             updatedAt: new Date(),
           })
-          .where({ id: tenantId });
+          .where(this.eq(tenantsTable.id, tenantId))
+          .returning();
         this.logger.info(`Tenant soft deleted: ${tenantId}`);
       }
     } catch (error) {
@@ -403,13 +428,17 @@ export class TenantService {
         ...settings,
       };
 
+      const tenantsTable = resolveTable(this.db, "flexauth_tenants") as {
+        id: unknown;
+      };
       await this.db
-        .update("flexauth_tenants")
+        .update(tenantsTable)
         .set({
           settings: mergedSettings,
           updatedAt: new Date(),
         })
-        .where({ id: tenantId });
+        .where(this.eq(tenantsTable.id, tenantId))
+        .returning();
 
       // Invalidate cache
       await this.invalidateTenantCache(tenantId);

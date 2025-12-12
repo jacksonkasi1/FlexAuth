@@ -133,7 +133,10 @@ export async function getResourceAction(
   }
 
   try {
-    const result = (await db.query.resourceActions.findFirst({
+    // Query all active resource-actions with their relations
+    // We need to fetch all and filter because Drizzle's findFirst
+    // doesn't support filtering on nested relation fields directly
+    const results = (await db.query.resourceActions.findMany({
       where: (
         ra: { isActive: boolean },
         { eq }: { eq: (a: boolean, b: boolean) => boolean },
@@ -142,21 +145,21 @@ export async function getResourceAction(
         resource: true,
         action: true,
       },
-    })) as ResourceActionWithRelations | null;
+    })) as ResourceActionWithRelations[];
 
-    // Filter by resource and action keys
-    if (
-      result &&
-      result.resource?.key === resource &&
-      result.action?.key === action
-    ) {
+    // Find the matching resource-action by resource and action keys
+    const matchingResult = results.find(
+      (ra) => ra.resource?.key === resource && ra.action?.key === action,
+    );
+
+    if (matchingResult) {
       // Cache result
       if (cacheEnabled) {
         const cacheKey = CacheKey.resourceActionId(resource, action);
-        await cache.set(cacheKey, result, CacheTTL.RESOURCE_ACTIONS);
+        await cache.set(cacheKey, matchingResult, CacheTTL.RESOURCE_ACTIONS);
       }
 
-      return result as ResourceAction;
+      return matchingResult as ResourceAction;
     }
 
     return null;
@@ -200,7 +203,7 @@ export async function getSubjectPermission(
         ),
     });
 
-    return result as SubjectPermission | null;
+    return (result as SubjectPermission | undefined) ?? null;
   } catch (error) {
     logger.error("Error getting subject permission:", error);
     return null;
@@ -291,7 +294,7 @@ export async function getRolePermission(
         and(eq(rp.roleId, roleId), eq(rp.resourceActionId, resourceActionId)),
     });
 
-    return result as RolePermission | null;
+    return (result as RolePermission | undefined) ?? null;
   } catch (error) {
     logger.error("Error getting role permission:", error);
     return null;
@@ -404,7 +407,7 @@ export async function resolvePermission(
     tenantId,
   );
 
-  if (subjectPermission !== null) {
+  if (subjectPermission) {
     // Check if expired
     if (
       subjectPermission.expiresAt &&
@@ -450,6 +453,10 @@ export async function resolvePermission(
 
   for (const subjectRole of roles) {
     // Skip expired role assignments
+    // Skip if subjectRole is invalid or expired
+    if (!subjectRole) {
+      continue;
+    }
     if (subjectRole.expiresAt && new Date() > subjectRole.expiresAt) {
       continue;
     }
@@ -489,6 +496,9 @@ export async function resolvePermission(
 
   // 5. Check parent roles (inheritance)
   for (const subjectRole of roles) {
+    if (!subjectRole) {
+      continue;
+    }
     const role = subjectRole.role;
     if (!role || !role.parentRoleId) {
       continue;

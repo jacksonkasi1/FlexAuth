@@ -1,6 +1,6 @@
 {
   "name": "@flexauth/hono",
-  "version": "1.0.9",
+  "version": "1.0.14",
   "description": "Hono middleware for FlexAuth RBAC",
   "repository": {
     "type": "git",
@@ -30,7 +30,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@flexauth/core": "^1.0.5"
+    "@flexauth/core": "^1.0.11"
   },
   "peerDependencies": {
     "hono": "^4.0.0"

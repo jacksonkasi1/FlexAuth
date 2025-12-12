@@ -3,7 +3,8 @@
  * Handles all permission-related admin operations
  */
 
-import type { DatabaseAdapter, Logger } from "@/types/config";
+import type { DatabaseAdapter, Logger, EqFunction } from "@/types/config";
+import { resolveTable } from "@/types/config";
 import type { CacheAdapter } from "@/adapters/types";
 import type { AppliedCondition } from "@/types/condition";
 import type {
@@ -46,11 +47,18 @@ export class PermissionService {
   private db: DatabaseAdapter;
   private cache: CacheAdapter;
   private logger: Logger;
+  private eq: EqFunction;
 
   constructor(config: PermissionServiceConfig) {
     this.db = config.db;
     this.cache = config.cache;
     this.logger = config.logger;
+    // Get eq function from db adapter or use a default that throws
+    this.eq =
+      config.db.eq ||
+      (() => {
+        throw new Error("eq function not provided in database adapter");
+      });
   }
 
   /**
@@ -61,8 +69,8 @@ export class PermissionService {
     action: string,
   ): Promise<{ id: string }> {
     try {
-      // Try to find existing mapping
-      const existing = await this.db.query.resourceActions.findFirst({
+      // Query all active resource-actions and find the matching one
+      const allResourceActions = await this.db.query.resourceActions.findMany({
         where: (
           ra: { isActive: boolean },
           { eq }: { eq: (a: boolean, b: boolean) => boolean },
@@ -73,19 +81,19 @@ export class PermissionService {
         },
       });
 
-      // Filter by resource and action keys
-      const filtered = existing as {
-        id: string;
-        resource?: { key: string };
-        action?: { key: string };
-      } | null;
+      // Find the matching resource-action by resource and action keys
+      const existing = (
+        allResourceActions as Array<{
+          id: string;
+          resource?: { key: string };
+          action?: { key: string };
+        }>
+      ).find(
+        (ra) => ra.resource?.key === resource && ra.action?.key === action,
+      );
 
-      if (
-        filtered &&
-        filtered.resource?.key === resource &&
-        filtered.action?.key === action
-      ) {
-        return { id: filtered.id };
+      if (existing) {
+        return { id: existing.id };
       }
 
       // Get resource and action IDs
@@ -125,15 +133,25 @@ export class PermissionService {
       const actionId = (actionRecord as { id: string }).id;
 
       // Create new mapping
-      const result = await this.db.insert("flexauth_resource_actions").values({
-        resourceId,
-        actionId,
-        isActive: true,
-        createdAt: new Date(),
-        updatedAt: new Date(),
-      });
+      const resourceActionsTable = resolveTable(
+        this.db,
+        "flexauth_resource_actions",
+      ) as { id: unknown };
+      const results = await this.db
+        .insert(resourceActionsTable)
+        .values({
+          resourceId,
+          actionId,
+          isActive: true,
+          createdAt: new Date(),
+        })
+        .returning();
 
-      return { id: (result as { id: string }).id };
+      const inserted = results[0] as { id: string } | undefined;
+      if (!inserted) {
+        throw new Error("Failed to create resource-action mapping");
+      }
+      return { id: inserted.id };
     } catch (error) {
       this.logger.error(
         `Failed to get/create resource-action: ${resource}:${action}`,
@@ -173,26 +191,35 @@ export class PermissionService {
           and(eq(rp.roleId, roleId), eq(rp.resourceActionId, resourceActionId)),
       });
 
+      const rolePermissionsTable = resolveTable(
+        this.db,
+        "flexauth_role_permissions",
+      ) as { id: unknown };
       if (existing) {
         // Update existing permission
+        const existingId = (existing as { id: string }).id;
         await this.db
-          .update("flexauth_role_permissions")
+          .update(rolePermissionsTable)
           .set({
             isAllowed: options.isAllowed,
             conditions: options.conditions || [],
             updatedAt: new Date(),
           })
-          .where({ id: (existing as { id: string }).id });
+          .where(this.eq(rolePermissionsTable.id, existingId))
+          .returning();
       } else {
         // Create new permission
-        await this.db.insert("flexauth_role_permissions").values({
-          roleId,
-          resourceActionId,
-          isAllowed: options.isAllowed,
-          conditions: options.conditions || [],
-          createdAt: new Date(),
-          updatedAt: new Date(),
-        });
+        await this.db
+          .insert(rolePermissionsTable)
+          .values({
+            roleId,
+            resourceActionId,
+            isAllowed: options.isAllowed,
+            conditions: options.conditions || [],
+            createdAt: new Date(),
+            updatedAt: new Date(),
+          })
+          .returning();
       }
 
       // Invalidate cache
@@ -286,22 +313,27 @@ export class PermissionService {
           ),
       });
 
+      const subjectPermissionsTable = resolveTable(
+        this.db,
+        "flexauth_subject_permissions",
+      ) as { id: unknown };
       if (existing) {
         // Update existing permission
+        const existingId = (existing as { id: string }).id;
         await this.db
-          .update("flexauth_subject_permissions")
+          .update(subjectPermissionsTable)
           .set({
             isAllowed: options.isAllowed,
             conditions: options.conditions || [],
             expiresAt: options.expiresAt || null,
             reason: options.reason || null,
-            grantedBy: options.grantedBy || null,
             updatedAt: new Date(),
           })
-          .where({ id: (existing as { id: string }).id });
+          .where(this.eq(subjectPermissionsTable.id, existingId))
+          .returning();
       } else {
         // Create new permission
-        await this.db.insert("flexauth_subject_permissions").values({
+        await this.db.insert(subjectPermissionsTable).values({
           subjectId,
           subjectType,
           tenantId,

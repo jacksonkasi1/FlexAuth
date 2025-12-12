@@ -496,14 +496,20 @@ export class FlexAuth {
     for (const resource of resources) {
       try {
         // Upsert resource
-        await this.config.db.insert("flexauth_resources").values({
-          key: resource.key,
-          displayName: resource.displayName,
-          description: resource.description || null,
-          icon: resource.icon || null,
-          category: resource.category || null,
-          isActive: resource.isActive ?? true,
-        });
+        const resourcesTable = this.config.db.tables?.resources;
+        if (resourcesTable) {
+          await this.config.db
+            .insert(resourcesTable)
+            .values({
+              key: resource.key,
+              displayName: resource.displayName,
+              description: resource.description || null,
+              icon: resource.icon || null,
+              category: resource.category || null,
+              isActive: resource.isActive ?? true,
+            })
+            .returning();
+        }
       } catch {
         // If insert fails, try update
         // This is a simplified approach - production would use proper upsert
@@ -519,13 +525,19 @@ export class FlexAuth {
 
     for (const action of actions) {
       try {
-        await this.config.db.insert("flexauth_actions").values({
-          key: action.key,
-          displayName: action.displayName,
-          description: action.description || null,
-          category: action.category || null,
-          isActive: action.isActive ?? true,
-        });
+        const actionsTable = this.config.db.tables?.actions;
+        if (actionsTable) {
+          await this.config.db
+            .insert(actionsTable)
+            .values({
+              key: action.key,
+              displayName: action.displayName,
+              description: action.description || null,
+              category: action.category || null,
+              isActive: action.isActive ?? true,
+            })
+            .returning();
+        }
       } catch {
         // Handle existing records
       }
@@ -540,14 +552,20 @@ export class FlexAuth {
 
     for (const condition of conditions) {
       try {
-        await this.config.db.insert("flexauth_conditions").values({
-          key: condition.key,
-          displayName: condition.displayName,
-          description: condition.description || null,
-          handler: condition.key, // Store handler reference by key
-          paramsSchema: condition.paramsSchema || null,
-          isActive: condition.isActive ?? true,
-        });
+        const conditionsTable = this.config.db.tables?.conditions;
+        if (conditionsTable) {
+          await this.config.db
+            .insert(conditionsTable)
+            .values({
+              key: condition.key,
+              displayName: condition.displayName,
+              description: condition.description || null,
+              handler: condition.key, // Store handler reference by key
+              paramsSchema: condition.paramsSchema || null,
+              isActive: condition.isActive ?? true,
+            })
+            .returning();
+        }
       } catch {
         // Handle existing records
       }
@@ -596,18 +614,31 @@ class FlexAuthAdmin {
    * Create a new role
    */
   async createRole(tenantId: string, role: RoleInput): Promise<{ id: string }> {
-    const result = (await this.config.db.insert("flexauth_roles").values({
-      tenantId,
-      key: role.key,
-      displayName: role.displayName,
-      description: role.description || null,
-      parentRoleId: role.parentRoleId || null,
-      isSystem: role.isSystem ?? false,
-      isActive: true,
-    })) as { id: string };
+    const rolesTable = this.config.db.tables?.roles;
+    if (!rolesTable) {
+      throw new Error("Roles table not configured in database adapter");
+    }
+
+    const results = await this.config.db
+      .insert(rolesTable)
+      .values({
+        tenantId,
+        key: role.key,
+        displayName: role.displayName,
+        description: role.description || null,
+        parentRoleId: role.parentRoleId || null,
+        isSystem: role.isSystem ?? false,
+        isActive: true,
+      })
+      .returning();
+
+    const inserted = results[0] as { id: string } | undefined;
+    if (!inserted) {
+      throw new Error("Failed to create role");
+    }
 
     this.logger.info(`Role created: ${role.key} in tenant ${tenantId}`);
-    return { id: result.id };
+    return { id: inserted.id };
   }
 
   /**
@@ -746,17 +777,25 @@ class FlexAuthAdmin {
     tenantId: string,
     options?: AssignRoleOptions,
   ): Promise<void> {
-    await this.config.db.insert("flexauth_subject_roles").values({
-      subjectType: "user",
-      subjectId,
-      roleId,
-      tenantId,
-      isSuperAdmin: options?.isSuperAdmin ?? false,
-      scope: options?.scope || null,
-      assignedBy: options?.assignedBy || null,
-      expiresAt: options?.expiresAt || null,
-      isActive: true,
-    });
+    const subjectRolesTable = this.config.db.tables?.subjectRoles;
+    if (!subjectRolesTable) {
+      throw new Error("Subject roles table not configured in database adapter");
+    }
+
+    await this.config.db
+      .insert(subjectRolesTable)
+      .values({
+        subjectType: "user",
+        subjectId,
+        roleId,
+        tenantId,
+        isSuperAdmin: options?.isSuperAdmin ?? false,
+        scope: options?.scope || null,
+        assignedBy: options?.assignedBy || null,
+        expiresAt: options?.expiresAt || null,
+        isActive: true,
+      })
+      .returning();
 
     this.logger.info(`Role assigned: ${roleId} to ${subjectId}`);
     await this.flexAuth.invalidateSubject(subjectId);
@@ -770,14 +809,45 @@ class FlexAuthAdmin {
     roleId: string,
     tenantId: string,
   ): Promise<void> {
+    const subjectRolesTable = this.config.db.tables?.subjectRoles;
+    if (!subjectRolesTable) {
+      throw new Error("Subject roles table not configured in database adapter");
+    }
+
+    // Find the assignment first
+    const existing = await this.config.db.query.subjectRoles.findFirst({
+      where: (
+        sr: { subjectId: string; roleId: string; tenantId: string },
+        {
+          and,
+          eq,
+        }: {
+          and: (...args: boolean[]) => boolean;
+          eq: (a: string, b: string) => boolean;
+        },
+      ) =>
+        and(
+          eq(sr.subjectId, subjectId),
+          eq(sr.roleId, roleId),
+          eq(sr.tenantId, tenantId),
+        ),
+    });
+
+    if (!existing) {
+      return; // No assignment found
+    }
+
+    const existingId = (existing as { id: string }).id;
+    const eq = this.config.db.eq;
+    if (!eq) {
+      throw new Error("eq function not configured in database adapter");
+    }
+
     await this.config.db
-      .update("flexauth_subject_roles")
+      .update(subjectRolesTable)
       .set({ isActive: false })
-      .where({
-        subjectId,
-        roleId,
-        tenantId,
-      });
+      .where(eq((subjectRolesTable as { id: unknown }).id, existingId))
+      .returning();
 
     this.logger.info(`Role unassigned: ${roleId} from ${subjectId}`);
     await this.flexAuth.invalidateSubject(subjectId);
